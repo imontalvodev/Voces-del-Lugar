@@ -64,7 +64,9 @@ Future<_Llamadas> _mapa(
   List<Map<String, dynamic>> lugares = const [],
   Future<LatLng?>? espera,
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({
+    'mapa_centro': ['40.2', '-3.7', '6.0'],
+  });
   tester.view.physicalSize = ventana;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);

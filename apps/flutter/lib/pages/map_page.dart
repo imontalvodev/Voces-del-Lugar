@@ -30,6 +30,9 @@ import 'package:voces/ui/zona.dart';
 /// Sin centro guardado ni ubicación, el mapa enseña España entera.
 const _inicioPorDefecto = (centro: LatLng(40.2, -3.7), zoom: 6.0);
 
+/// En el móvil la hoja tapa media pantalla: más al sur, España queda encima.
+const _inicioEnMovil = (centro: LatLng(37.4, -3.7), zoom: 5.4);
+
 const _zoomMaximo = 18.5;
 
 /// Ancho del panel de escritorio más su margen.
@@ -150,19 +153,21 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
   }
 
   Future<void> _cargarInicio() async {
-    var inicio = _inicioPorDefecto;
+    ({LatLng centro, double zoom})? guardada;
     try {
       final prefs = await SharedPreferences.getInstance();
       final guardado = prefs.getStringList('mapa_centro');
       if (guardado != null && guardado.length == 3) {
-        inicio = (
+        guardada = (
           centro: LatLng(double.parse(guardado[0]), double.parse(guardado[1])),
           zoom: double.parse(guardado[2]),
         );
       }
     } catch (_) {}
     // «Ver en el mapa» puede haber fijado ya dónde empezar.
-    if (mounted) setState(() => _inicio ??= inicio);
+    if (!mounted) return;
+    final inicio = guardada ?? (tamano(context) == Vdl.amplio ? _inicioPorDefecto : _inicioEnMovil);
+    setState(() => _inicio ??= inicio);
   }
 
   Future<void> _guardarCentro() async {

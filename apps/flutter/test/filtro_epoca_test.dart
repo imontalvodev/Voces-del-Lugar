@@ -52,7 +52,9 @@ const _porEpoca = [
 const _alta = Size(1440, 3000);
 
 Future<void> _mapa(WidgetTester tester, List<Map<String, dynamic>> historias, {Size ventana = _alta}) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({
+    'mapa_centro': ['40.2', '-3.7', '6.0'],
+  });
   tester.view.physicalSize = ventana;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);

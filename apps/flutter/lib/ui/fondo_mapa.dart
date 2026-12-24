@@ -37,6 +37,8 @@ class AtribucionMapa extends StatelessWidget {
       color: c.superficie.withValues(alpha: .88),
       child: Text(
         '© OpenMapTiles © OpenStreetMap',
+        // Es obligatorio, pero con la letra muy grande taparía medio mapa.
+        textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
         style: TextStyle(fontFamily: 'Gabarito', fontSize: 13, height: 1.3, color: c.piedra),
       ),
     );
