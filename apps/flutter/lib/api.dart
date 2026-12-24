@@ -315,7 +315,7 @@ class VocesApi {
     final current = account;
     if (current == null) return;
     try {
-      final me = await _http.get(Uri.parse('$apiBase/api/v1/auth/me'), headers: _auth);
+      final me = await _limite(_http.get(Uri.parse('$apiBase/api/v1/auth/me'), headers: _auth));
       if (me.statusCode == 401) {
         await logout();
         return;
@@ -329,20 +329,24 @@ class VocesApi {
   }
 
   Future<void> register(String email, String password, String displayName) async {
-    final response = await _http.post(
-      Uri.parse('$apiBase/api/v1/auth/register'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'email': email, 'password': password, 'display_name': displayName}),
+    final response = await _limite(
+      _http.post(
+        Uri.parse('$apiBase/api/v1/auth/register'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email, 'password': password, 'display_name': displayName}),
+      ),
     );
     _expect(response);
     await _keep(email, jsonDecode(response.body)['access_token'] as String);
   }
 
   Future<void> login(String email, String password) async {
-    final response = await _http.post(
-      Uri.parse('$apiBase/api/v1/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'email': email, 'password': password}),
+    final response = await _limite(
+      _http.post(
+        Uri.parse('$apiBase/api/v1/auth/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email, 'password': password}),
+      ),
     );
     _expect(response);
     await _keep(email, jsonDecode(response.body)['access_token'] as String);
@@ -362,7 +366,7 @@ class VocesApi {
     final uri = Uri.parse('$apiBase/api/v1/stories/map').replace(
       queryParameters: {'west': '$west', 'south': '$south', 'east': '$east', 'north': '$north', 'limit': '$limit'},
     );
-    final response = await _http.get(uri);
+    final response = await _limite(_http.get(uri));
     _expect(response);
     final rows = jsonDecode(response.body) as List<dynamic>;
     return [for (final row in rows) StoryPin.fromJson(row as Map<String, dynamic>)];
@@ -378,7 +382,7 @@ class VocesApi {
 
   Future<List<PlaceHit>> searchPlaces(String query) async {
     final uri = Uri.parse('$apiBase/api/v1/geocode').replace(queryParameters: {'q': query});
-    final response = await _http.get(uri);
+    final response = await _limite(_http.get(uri));
     _expect(response);
     final rows = jsonDecode(response.body) as List<dynamic>;
     return distinctPlaces([for (final row in rows) PlaceHit.fromJson(row as Map<String, dynamic>)]);
@@ -386,19 +390,22 @@ class VocesApi {
 
   /// La ficha tal como está ahora: con sesión se ven también las propias en revisión.
   Future<StoryPin> story(String id) async {
-    final response = await _http.get(Uri.parse('$apiBase/api/v1/stories/$id'), headers: account == null ? null : _auth);
+    final response = await _limite(
+      _http.get(Uri.parse('$apiBase/api/v1/stories/$id'), headers: account == null ? null : _auth),
+    );
     _expect(response);
     return StoryPin.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
   Future<List<StoryPin>> _list(String path, {bool auth = false}) async {
-    final response = await _http.get(Uri.parse('$apiBase$path'), headers: auth ? _auth : null);
+    final response = await _limite(_http.get(Uri.parse('$apiBase$path'), headers: auth ? _auth : null));
     _expect(response);
     final rows = jsonDecode(response.body) as List<dynamic>;
     return [for (final row in rows) StoryPin.fromJson(row as Map<String, dynamic>)];
   }
 
-  Future<StoryPin> createStory({
+  Future<StoryPin> putStory(
+    String id, {
     required String title,
     required String body,
     required String narratorName,
@@ -410,21 +417,23 @@ class VocesApi {
     String category = 'anecdota',
     int? decade,
   }) async {
-    final response = await _http.post(
-      Uri.parse('$apiBase/api/v1/stories'),
-      headers: _jsonAuth,
-      body: jsonEncode({
-        'title': title,
-        'body': body,
-        'narrator_name': narratorName.isEmpty ? null : narratorName,
-        'decade_approx': ?decade,
-        'narrator_relation': relation.isEmpty ? null : relation,
-        'narrator_consent': true,
-        'narrator_deceased': deceased,
-        'license': license,
-        'category': category,
-        'place': {'name': placeName, 'place_type': 'otro', 'latitude': point.latitude, 'longitude': point.longitude},
-      }),
+    final response = await _limite(
+      _http.put(
+        Uri.parse('$apiBase/api/v1/stories/$id'),
+        headers: _jsonAuth,
+        body: jsonEncode({
+          'title': title,
+          'body': body,
+          'narrator_name': narratorName.isEmpty ? null : narratorName,
+          'decade_approx': ?decade,
+          'narrator_relation': relation.isEmpty ? null : relation,
+          'narrator_consent': true,
+          'narrator_deceased': deceased,
+          'license': license,
+          'category': category,
+          'place': {'name': placeName, 'place_type': 'otro', 'latitude': point.latitude, 'longitude': point.longitude},
+        }),
+      ),
     );
     _expect(response);
     _touched();
@@ -438,8 +447,7 @@ class VocesApi {
     request.files.add(
       http.MultipartFile.fromBytes('file', bytes, filename: filename, contentType: audioType(filename)),
     );
-    final streamed = await _http.send(request);
-    final response = await http.Response.fromStream(streamed);
+    final response = await _limite(_http.send(request).then(http.Response.fromStream), _limiteAudio);
     _expect(response);
     _touched();
     return StoryPin.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
@@ -460,15 +468,17 @@ class VocesApi {
     String? narratorName,
     String? narratorRelation,
   }) async {
-    final response = await _http.patch(
-      Uri.parse('$apiBase/api/v1/stories/$storyId'),
-      headers: _jsonAuth,
-      body: jsonEncode({
-        'title': ?title,
-        'body': ?body,
-        'narrator_name': ?narratorName,
-        'narrator_relation': ?narratorRelation,
-      }),
+    final response = await _limite(
+      _http.patch(
+        Uri.parse('$apiBase/api/v1/stories/$storyId'),
+        headers: _jsonAuth,
+        body: jsonEncode({
+          'title': ?title,
+          'body': ?body,
+          'narrator_name': ?narratorName,
+          'narrator_relation': ?narratorRelation,
+        }),
+      ),
     );
     _expect(response);
     _touched();
@@ -476,7 +486,7 @@ class VocesApi {
   }
 
   Future<StoryPin> _act(String storyId, String action) async {
-    final response = await _http.post(Uri.parse('$apiBase/api/v1/stories/$storyId/$action'), headers: _auth);
+    final response = await _limite(_http.post(Uri.parse('$apiBase/api/v1/stories/$storyId/$action'), headers: _auth));
     _expect(response);
     _touched();
     return StoryPin.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
@@ -484,47 +494,49 @@ class VocesApi {
 
   /// Clave pública VAPID para apuntarse por UnifiedPush, si la API la tiene.
   Future<String?> pushConfig() async {
-    final response = await _http.get(Uri.parse('$apiBase/api/v1/push/config'));
+    final response = await _limite(_http.get(Uri.parse('$apiBase/api/v1/push/config')));
     _expect(response);
     return (jsonDecode(response.body) as Map<String, dynamic>)['vapid_public_key'] as String?;
   }
 
   /// Apunta este dispositivo a los avisos de la cuenta con la que se ha entrado.
   Future<void> registerDevice(Map<String, dynamic> device) async {
-    final response = await _http.put(
-      Uri.parse('$apiBase/api/v1/push/devices'),
-      headers: _jsonAuth,
-      body: jsonEncode(device),
+    final response = await _limite(
+      _http.put(Uri.parse('$apiBase/api/v1/push/devices'), headers: _jsonAuth, body: jsonEncode(device)),
     );
     _expect(response);
   }
 
   Future<void> removeDevice(String endpoint) async {
-    final response = await _http.delete(
-      Uri.parse('$apiBase/api/v1/push/devices').replace(queryParameters: {'endpoint': endpoint}),
-      headers: _auth,
+    final response = await _limite(
+      _http.delete(
+        Uri.parse('$apiBase/api/v1/push/devices').replace(queryParameters: {'endpoint': endpoint}),
+        headers: _auth,
+      ),
     );
     _expect(response);
   }
 
   Future<PrefsAvisos> pushPrefs() async {
-    final response = await _http.get(Uri.parse('$apiBase/api/v1/push/prefs'), headers: _auth);
+    final response = await _limite(_http.get(Uri.parse('$apiBase/api/v1/push/prefs'), headers: _auth));
     _expect(response);
     return PrefsAvisos.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
   Future<PrefsAvisos> updatePushPrefs({bool? lomio, bool? porRevisar}) async {
-    final response = await _http.patch(
-      Uri.parse('$apiBase/api/v1/push/prefs'),
-      headers: _jsonAuth,
-      body: jsonEncode({'notify_own': ?lomio, 'notify_review': ?porRevisar}),
+    final response = await _limite(
+      _http.patch(
+        Uri.parse('$apiBase/api/v1/push/prefs'),
+        headers: _jsonAuth,
+        body: jsonEncode({'notify_own': ?lomio, 'notify_review': ?porRevisar}),
+      ),
     );
     _expect(response);
     return PrefsAvisos.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
   Future<List<SitioVigilado>> watchedPlaces() async {
-    final response = await _http.get(Uri.parse('$apiBase/api/v1/push/places'), headers: _auth);
+    final response = await _limite(_http.get(Uri.parse('$apiBase/api/v1/push/places'), headers: _auth));
     _expect(response);
     return [
       for (final row in jsonDecode(response.body) as List<dynamic>) SitioVigilado.fromJson(row as Map<String, dynamic>),
@@ -532,19 +544,37 @@ class VocesApi {
   }
 
   Future<SitioVigilado> watchPlace(String name, LatLng point, {int radius = 2000}) async {
-    final response = await _http.post(
-      Uri.parse('$apiBase/api/v1/push/places'),
-      headers: _jsonAuth,
-      body: jsonEncode({'name': name, 'latitude': point.latitude, 'longitude': point.longitude, 'radius_m': radius}),
+    final response = await _limite(
+      _http.post(
+        Uri.parse('$apiBase/api/v1/push/places'),
+        headers: _jsonAuth,
+        body: jsonEncode({'name': name, 'latitude': point.latitude, 'longitude': point.longitude, 'radius_m': radius}),
+      ),
     );
     _expect(response);
     return SitioVigilado.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
   Future<void> unwatchPlace(String id) async {
-    final response = await _http.delete(Uri.parse('$apiBase/api/v1/push/places/$id'), headers: _auth);
+    final response = await _limite(_http.delete(Uri.parse('$apiBase/api/v1/push/places/$id'), headers: _auth));
     _expect(response);
   }
+
+  Map<String, String> get cabecerasAudio => account == null ? const {} : _auth;
+
+  Future<Uri> audioComoDatos(String url) async {
+    final response = await _limite(_http.get(Uri.parse(url), headers: cabecerasAudio), _limiteAudio);
+    _expect(response);
+    return Uri.dataFromBytes(
+      response.bodyBytes,
+      mimeType: response.headers['content-type'] ?? 'application/octet-stream',
+    );
+  }
+
+  static const _limiteAudio = Duration(minutes: 10);
+
+  Future<T> _limite<T>(Future<T> intercambio, [Duration limite = const Duration(seconds: 20)]) =>
+      intercambio.timeout(limite, onTimeout: () => throw http.ClientException('Sin respuesta del servidor'));
 
   Map<String, String> get _auth {
     final current = account;
@@ -555,7 +585,9 @@ class VocesApi {
   Map<String, String> get _jsonAuth => {'Content-Type': 'application/json', ..._auth};
 
   Future<void> _keep(String email, String token) async {
-    final me = await _http.get(Uri.parse('$apiBase/api/v1/auth/me'), headers: {'Authorization': 'Bearer $token'});
+    final me = await _limite(
+      _http.get(Uri.parse('$apiBase/api/v1/auth/me'), headers: {'Authorization': 'Bearer $token'}),
+    );
     _expect(me);
     await _store(email, token, jsonDecode(me.body) as Map<String, dynamic>);
     sesionCaducada = false;

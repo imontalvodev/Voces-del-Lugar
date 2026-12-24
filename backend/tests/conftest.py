@@ -1,4 +1,6 @@
+import io
 import os
+import wave
 
 # Con pytest -n, cada proceso usa su propia base y su propia carpeta de audios.
 WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
@@ -17,6 +19,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
+from voces import geocode, limits
 from voces.config import Settings, get_settings
 from voces.db import reset_engine
 from voces.main import app
@@ -54,6 +57,8 @@ def database():
 
 @pytest.fixture(autouse=True)
 def clean_rows():
+    limits.reset_all()
+    geocode.clear_cache()
     yield
     engine = create_engine(os.environ["DATABASE_URL"])
     with engine.begin() as conn:
@@ -83,11 +88,16 @@ def auto_client():
 
 
 def register(client: TestClient, email: str, name: str = "Ana") -> str:
+    """Crea la cuenta. La primera de cada prueba lleva la moderación."""
     response = client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": "una-clave-larga", "display_name": name},
     )
     assert response.status_code == 201, response.text
+    engine = create_engine(os.environ["DATABASE_URL"])
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET role = 'admin' WHERE (SELECT count(*) FROM users) = 1"))
+    engine.dispose()
     return response.json()["access_token"]
 
 
@@ -95,7 +105,18 @@ def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def story(title: str = "La esquina") -> dict:
+def wav(seconds: int = 1) -> bytes:
+    """Un audio de verdad, en silencio."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(8000)
+        file.writeframes(bytes(16000 * seconds))
+    return out.getvalue()
+
+
+def story(title: str = "La esquina", **changes) -> dict:
     return {
         "title": title,
         "body": "Aquí se juntaban al anochecer.",
@@ -111,4 +132,4 @@ def story(title: str = "La esquina") -> dict:
             "latitude": 40.41,
             "longitude": -3.70,
         },
-    }
+    } | changes

@@ -50,7 +50,7 @@ cd apps/flutter && flutter build web --release && python3 -m http.server 8080 --
 
 Fuera de `localhost` y sin HTTPS el navegador no da la posición ni el micrófono: el mapa se abre igual y la historia se puede escribir o adjuntar un audio.
 
-`docker compose up` levanta también la API. Contrato en [`docs/api/mvp.md`](./docs/api/mvp.md). La primera cuenta que se registra es administradora y puede publicar.
+`docker compose up` levanta también la API. Contrato en [`docs/api/mvp.md`](./docs/api/mvp.md). Todas las cuentas nacen sin permisos de moderación; para dárselos a una: `docker compose exec api python -m voces.admin tu@correo.es`.
 
 ## Estado del proyecto
 

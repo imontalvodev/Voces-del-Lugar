@@ -104,6 +104,10 @@ markupsafe==3.0.4
     # via
     #   -c requirements.txt
     #   mako
+mutagen==1.48.1
+    # via
+    #   -c requirements.txt
+    #   -r requirements.in
 opentelemetry-api==1.46.2
     # via
     #   -c requirements.txt

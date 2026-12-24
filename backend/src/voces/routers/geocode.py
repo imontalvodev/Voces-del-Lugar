@@ -1,14 +1,17 @@
 import httpx
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 
 from voces.geocode import search_places
+from voces.limits import RateLimiter, client_ip
 from voces.schemas import PlaceHit
 
 router = APIRouter(prefix="/geocode", tags=["geocode"])
+_limiter = RateLimiter(times=30, seconds=60)
 
 
 @router.get("", response_model=list[PlaceHit])
-def geocode(q: str) -> list[PlaceHit]:
+def geocode(q: str, request: Request) -> list[PlaceHit]:
+    _limiter.check(client_ip(request))
     try:
         with httpx.Client(timeout=5.0) as client:
             return search_places(q, client)

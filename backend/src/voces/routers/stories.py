@@ -22,6 +22,7 @@ from voces.stories import (
     fetch_nearby,
     fetch_review,
     fetch_story,
+    save_story,
     stories_out,
     to_story,
     update_story,
@@ -104,11 +105,25 @@ def create(
 ) -> StoryOut:
     story_id = create_story(session, user["id"], payload, settings)
     row = fetch_story(session, story_id)
-    if row["status"] == "published":
-        background.add_task(notify.published, sender, story_id, by_moderator=False)
-    elif row["review_reason"] != moderation.AWAITING_MEDIA:
-        background.add_task(notify.needs_review, sender, story_id)
+    _announce(row, sender, background)
     return to_story(row, [])
+
+
+@router.put("/{story_id}", response_model=StoryOut)
+def put(
+    story_id: UUID,
+    payload: StoryIn,
+    user: Annotated[dict, Depends(require_user)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    sender: Annotated[Sender, Depends(get_sender)],
+    background: BackgroundTasks,
+) -> StoryOut:
+    changed = save_story(session, story_id, user["id"], payload, settings)
+    row = fetch_story(session, story_id)
+    if changed:
+        _announce(row, sender, background)
+    return to_story(row, media_for(session, [story_id]).get(story_id, []))
 
 
 @router.patch("/{story_id}", response_model=StoryOut)
@@ -117,9 +132,16 @@ def update(
     payload: StoryPatch,
     user: Annotated[dict, Depends(require_user)],
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    sender: Annotated[Sender, Depends(get_sender)],
+    background: BackgroundTasks,
 ) -> StoryOut:
-    update_story(session, story_id, user["id"], payload)
-    return to_story(fetch_story(session, story_id), media_for(session, [story_id]).get(story_id, []))
+    update_story(session, story_id, user["id"], payload, settings)
+    row = fetch_story(session, story_id)
+    # Solo se corrige lo que está en revisión: si sale publicada, es de ahora.
+    if row["status"] == "published":
+        _announce(row, sender, background)
+    return to_story(row, media_for(session, [story_id]).get(story_id, []))
 
 
 @router.post("/{story_id}/publish", response_model=StoryOut)
@@ -133,17 +155,16 @@ def publish(
     _require_moderator(user)
     row = _require_story(session, story_id)
     assert_publishable(session, row)
-    session.execute(
-        text(
-            """
-            UPDATE stories
-            SET status = 'published', published_at = now(), review_reason = NULL
-            WHERE id = :id
-            """
-        ),
-        {"id": story_id},
+    _move_story(
+        session,
+        story_id,
+        """
+        UPDATE stories
+        SET status = 'published', published_at = now(), review_reason = NULL
+        WHERE id = :id AND status = 'pending_review'
+        """,
+        "Solo se publica una historia en revisión",
     )
-    session.commit()
     background.add_task(notify.published, sender, story_id, by_moderator=True)
     return to_story(fetch_story(session, story_id), media_for(session, [story_id]).get(story_id, []))
 
@@ -160,11 +181,12 @@ def reject(
     row = _require_story(session, story_id)
     if row["status"] != "pending_review":
         raise HTTPException(status.HTTP_409_CONFLICT, "Solo se rechaza una historia en revisión")
-    session.execute(
-        text("UPDATE stories SET status = 'rejected' WHERE id = :id"),
-        {"id": story_id},
+    _move_story(
+        session,
+        story_id,
+        "UPDATE stories SET status = 'rejected' WHERE id = :id AND status = 'pending_review'",
+        "Solo se rechaza una historia en revisión",
     )
-    session.commit()
     background.add_task(notify.rejected, sender, story_id)
     return to_story(fetch_story(session, story_id), media_for(session, [story_id]).get(story_id, []))
 
@@ -179,18 +201,30 @@ def unpublish(
     row = _require_story(session, story_id)
     if row["status"] != "published":
         raise HTTPException(status.HTTP_409_CONFLICT, "Solo se retira una historia publicada")
-    session.execute(
-        text(
-            """
-            UPDATE stories
-            SET status = 'pending_review', published_at = NULL, review_reason = 'unpublished'
-            WHERE id = :id
-            """
-        ),
-        {"id": story_id},
+    _move_story(
+        session,
+        story_id,
+        """
+        UPDATE stories
+        SET status = 'pending_review', published_at = NULL, review_reason = 'unpublished'
+        WHERE id = :id AND status = 'published'
+        """,
+        "Solo se retira una historia publicada",
     )
-    session.commit()
     return to_story(fetch_story(session, story_id), media_for(session, [story_id]).get(story_id, []))
+
+
+def _announce(row: dict, sender: Sender, background: BackgroundTasks) -> None:
+    if row["status"] == "published":
+        background.add_task(notify.published, sender, row["id"], by_moderator=False)
+    elif row["review_reason"] != moderation.AWAITING_MEDIA:
+        background.add_task(notify.needs_review, sender, row["id"])
+
+
+def _move_story(session: Session, story_id: UUID, statement: str, conflict: str) -> None:
+    if session.execute(text(statement), {"id": story_id}).rowcount == 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, conflict)
+    session.commit()
 
 
 def _require_moderator(user: dict) -> None:

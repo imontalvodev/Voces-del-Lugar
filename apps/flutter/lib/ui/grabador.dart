@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:cross_file/cross_file.dart';
@@ -11,6 +12,7 @@ import 'package:record/record.dart';
 import 'package:voces/grabacion_fondo.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/reproductor.dart';
 
@@ -29,6 +31,12 @@ class Grabacion {
       ? Uri.file(ruta!).toString()
       : Uri.dataFromBytes(bytes, mimeType: nombre.endsWith('.wav') ? 'audio/wav' : 'audio/mp4').toString();
 }
+
+/// En web se graba en wav, que pesa mucho más que el m4a del móvil.
+const maxGrabacion = kIsWeb ? Duration(minutes: 13) : Duration(minutes: 50);
+
+/// Lo que admite el servidor por audio.
+const maxBytesAudio = 25 * 1024 * 1024;
 
 enum EstadoGrabador { lista, grabando, pausa, terminada, sinMicrofono }
 
@@ -60,7 +68,10 @@ class Grabador extends StatefulWidget {
 
 class GrabadorState extends State<Grabador> {
   final _recorder = AudioRecorder();
+  static const _pausaSola = 'La grabación se ha pausado sola. Lo grabado está a salvo: pulsa «Seguir» cuando quieras.';
   StreamSubscription<Amplitude>? _nivel;
+  StreamSubscription<RecordState>? _estados;
+  Future<void>? _cierre;
   Timer? _reloj;
   final _niveles = <double>[];
   int _segundos = 0;
@@ -84,8 +95,11 @@ class GrabadorState extends State<Grabador> {
     try {
       final sesion = await AudioSession.instance;
       _interrupciones = sesion.interruptionEventStream.listen((evento) {
+        const llamada = 'Se ha pausado por una llamada. Lo grabado está a salvo: pulsa «Seguir» cuando quieras.';
         if (evento.begin && _estado == EstadoGrabador.grabando) {
-          _pausar(motivo: 'Se ha pausado por una llamada. Lo grabado está a salvo: pulsa «Seguir» cuando quieras.');
+          _pausar(motivo: llamada);
+        } else if (evento.begin && _estado == EstadoGrabador.pausa && _motivoPausa == _pausaSola && mounted) {
+          setState(() => _motivoPausa = llamada);
         }
       });
     } catch (_) {}
@@ -107,6 +121,7 @@ class GrabadorState extends State<Grabador> {
   void dispose() {
     _aviso.accion.removeListener(_desdeNotificacion);
     _interrupciones?.cancel();
+    _estados?.cancel();
     _nivel?.cancel();
     _reloj?.cancel();
     if (_estado == EstadoGrabador.grabando || _estado == EstadoGrabador.pausa) _aviso.quitar();
@@ -117,7 +132,12 @@ class GrabadorState extends State<Grabador> {
   void _contar() {
     _reloj?.cancel();
     _reloj = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _segundos++);
+      if (!mounted || _estado != EstadoGrabador.grabando) return;
+      setState(() => _segundos++);
+      if (_segundos >= maxGrabacion.inSeconds) {
+        _motivoPausa = 'Has llegado al máximo de ${maxGrabacion.inMinutes} min. La grabación está guardada.';
+        unawaited(_terminar());
+      }
     });
   }
 
@@ -140,6 +160,8 @@ class GrabadorState extends State<Grabador> {
         final dir = await getApplicationDocumentsDirectory();
         ruta = '${dir.path}/voz-${DateTime.now().millisecondsSinceEpoch}.m4a';
       }
+      _motivoPausa = null;
+      _estados ??= _recorder.onStateChanged().listen(_cambiaGrabador, onError: (_) {});
       await _recorder.start(config, path: ruta);
       _nivel = _recorder.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
         if (!mounted || _estado != EstadoGrabador.grabando) return;
@@ -160,14 +182,26 @@ class GrabadorState extends State<Grabador> {
   }
 
   Future<void> _pausar({String? motivo}) async {
-    _reloj?.cancel();
+    // El estado cambia antes de pedir la pausa: así el aviso del grabador no
+    // se toma por una pausa que ha hecho él solo.
+    _mostrarPausa(motivo);
     await _recorder.pause();
+  }
+
+  void _mostrarPausa(String? motivo) {
+    _reloj?.cancel();
     unawaited(_aviso.mostrar(llevado: Duration(seconds: _segundos), pausada: true));
     if (mounted) {
       setState(() {
         _estado = EstadoGrabador.pausa;
         _motivoPausa = motivo;
       });
+    }
+  }
+
+  void _cambiaGrabador(RecordState estado) {
+    if (estado == RecordState.pause && _estado == EstadoGrabador.grabando && _cierre == null) {
+      _mostrarPausa(_pausaSola);
     }
   }
 
@@ -183,11 +217,14 @@ class GrabadorState extends State<Grabador> {
     }
   }
 
-  Future<void> _terminar() async {
+  /// Una sola vez aunque lo pidan a la vez el límite y la persona.
+  Future<void> _terminar() => _cierre ??= _cerrar().whenComplete(() => _cierre = null);
+
+  Future<void> _cerrar() async {
     _reloj?.cancel();
+    setState(() => _guardando = true);
     await _nivel?.cancel();
     unawaited(_aviso.quitar());
-    setState(() => _guardando = true);
     try {
       final ruta = await _recorder.stop();
       if (ruta == null) throw StateError('sin ruta');
@@ -220,13 +257,31 @@ class GrabadorState extends State<Grabador> {
     if (_estado == EstadoGrabador.grabando || _estado == EstadoGrabador.pausa) await _terminar();
   }
 
-  void _borrar() {
+  Future<void> _borrar() async {
+    final seguro = await confirmar(
+      context,
+      titulo: '¿Borrar la grabación?',
+      mensaje: 'Se borrará lo que has grabado y no se podrá recuperar.',
+      si: 'Borrar',
+      peligro: true,
+    );
+    if (!seguro || !mounted) return;
+    final ruta = widget.grabacion?.ruta;
     widget.onCambio(null);
     setState(() {
       _estado = EstadoGrabador.lista;
       _segundos = 0;
       _niveles.clear();
+      _motivoPausa = null;
     });
+    // Solo se borran los archivos que ha creado este grabador.
+    if (!kIsWeb && ruta != null && RegExp(r'[/\\]voz-\d+\.m4a$').hasMatch(ruta)) {
+      try {
+        await File(ruta).delete();
+      } on FileSystemException {
+        // Ya no estaba.
+      }
+    }
   }
 
   @override
@@ -351,10 +406,21 @@ class GrabadorVista extends StatelessWidget {
                     ),
                   ),
                 ),
-                Text('Hasta 60 min', style: letra.bodySmall!.copyWith(fontSize: 15, color: c.piedra)),
+                Text('Hasta ${maxGrabacion.inMinutes} min',style: letra.bodySmall!.copyWith(fontSize: 15, color: c.piedra)),
               ],
             ),
-            if (estado == EstadoGrabador.pausa && motivoPausa != null)
+            if ((grabando || estado == EstadoGrabador.pausa) && segundos >= maxGrabacion.inSeconds - 60)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Queda menos de un minuto. Al llegar al máximo se termina sola y se guarda.',
+                    style: letra.bodySmall!.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            if ((estado == EstadoGrabador.pausa || estado == EstadoGrabador.terminada) && motivoPausa != null)
               Container(
                 margin: const EdgeInsets.only(top: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

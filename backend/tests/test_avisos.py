@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import auth, register, story
+from conftest import auth, register, story, wav
 from voces.config import Settings, get_settings
 from voces.main import app
 from voces.routers.push import get_sender
@@ -165,7 +165,7 @@ def test_la_de_solo_audio_avisa_al_admin_cuando_llega_el_audio(client: TestClien
     client.post(
         f"/api/v1/stories/{created['id']}/audio",
         headers=auth(ana),
-        files={"file": ("voz.m4a", b"....ftypM4A", "audio/mp4")},
+        files={"file": ("voz.wav", wav(), "audio/wav")},
     )
     assert [m["kind"] for m in sender.to(admin_device)] == ["review"]
 

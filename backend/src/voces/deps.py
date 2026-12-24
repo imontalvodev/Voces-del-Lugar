@@ -28,7 +28,11 @@ def optional_user_id(
 ) -> UUID | None:
     if credentials is None:
         return None
-    return read_token(credentials.credentials, settings)
+    # Una sesión caducada no quita leer lo que es público.
+    try:
+        return read_token(credentials.credentials, settings)
+    except HTTPException:
+        return None
 
 
 def load_user(session: Session, user_id: UUID) -> dict:

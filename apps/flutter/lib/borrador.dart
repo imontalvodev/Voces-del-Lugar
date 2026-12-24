@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// cada paso para no perder nada si se cierra la app.
 class Borrador {
   Borrador({
+    String? id,
     this.lat,
     this.lng,
     this.sitio = '',
@@ -22,7 +24,19 @@ class Borrador {
     this.paso = 1,
     this.audioRuta,
     this.audioSegundos,
-  });
+  }) : id = id ?? _nuevoId();
+
+  /// Identificador (uuid v4) con el que se guarda la historia, el mismo en cada reintento.
+  final String id;
+
+  static String _nuevoId() {
+    final azar = Random.secure();
+    final b = List<int>.generate(16, (_) => azar.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final h = [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+  }
 
   double? lat;
   double? lng;
@@ -51,6 +65,7 @@ class Borrador {
       lat == null && sitio.trim().isEmpty && titulo.trim().isEmpty && texto.trim().isEmpty && audioRuta == null;
 
   Map<String, dynamic> toJson() => {
+    'id': id,
     'lat': lat,
     'lng': lng,
     'sitio': sitio,
@@ -70,6 +85,7 @@ class Borrador {
   };
 
   factory Borrador.fromJson(Map<String, dynamic> j) => Borrador(
+    id: j['id'] as String?,
     lat: (j['lat'] as num?)?.toDouble(),
     lng: (j['lng'] as num?)?.toDouble(),
     sitio: j['sitio'] as String? ?? '',

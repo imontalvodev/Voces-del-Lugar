@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import bindparam, text
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from voces import moderation
 from voces.config import Settings
-from voces.schemas import CATEGORIES, LICENSES, StoryIn, StoryOut, StoryPatch
+from voces.schemas import CATEGORIES, LICENSES, PlaceIn, StoryIn, StoryOut, StoryPatch
 
 STORY_COLUMNS = """
     s.id, s.number, s.title, s.body, s.transcript, s.narrator_name, s.narrator_relation,
@@ -22,7 +22,6 @@ STORY_COLUMNS = """
 
 
 def validate_story(payload: StoryIn) -> None:
-    payload.place.check_type()
     if payload.category not in CATEGORIES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Categoría no válida")
     if payload.license not in LICENSES:
@@ -42,15 +41,76 @@ def _reject_junk(title: str, body: str | None, narrator: str | None) -> None:
 
 
 def create_story(session: Session, author_id: UUID, payload: StoryIn, settings: Settings) -> UUID:
+    return put_story(session, uuid4(), author_id, payload, settings)
+
+
+def put_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryIn, settings: Settings) -> UUID:
+    """Crea la historia con ese id o reemplaza la que sigue en revisión."""
+    save_story(session, story_id, author_id, payload, settings)
+    return story_id
+
+
+def save_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryIn, settings: Settings) -> bool:
+    """Como put_story, pero dice si la historia es nueva o ha cambiado de estado."""
     validate_story(payload)
-    body = _blank_to_none(payload.body)
-    hold = moderation.hold_reason(payload.title, body, payload.narrator_name)
-    if hold is None and _recent_count(session, author_id) >= moderation.MANY_PER_HOUR:
-        hold = moderation.MANY
-    # Sin texto, la historia espera a su audio antes de publicarse o revisarse.
-    publish = settings.auto_publish and hold is None and body is not None
-    review_reason = None if publish else hold or (moderation.AWAITING_MEDIA if body is None else None)
-    place = payload.place
+    current = _lock_story(session, story_id)
+    if current is None:
+        limit_reached = _daily_limit_reached(session, author_id)
+        if limit_reached is None:
+            if _insert_story(session, story_id, author_id, payload):
+                settle(session, story_id, settings)
+                session.commit()
+                return True
+            # Otra petición con el mismo id ha llegado antes.
+            session.rollback()
+        current = _lock_story(session, story_id)
+        if current is None:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                f"Hoy ya has dejado {limit_reached} historias. "
+                "Mañana puedes seguir: esta se queda guardada en tu móvil.",
+            )
+    if current["author_id"] != author_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    if current["status"] != "pending_review":
+        session.commit()
+        return False
+    _replace_story(session, story_id, author_id, payload)
+    settle(session, story_id, settings)
+    changed = _lock_story(session, story_id)["status"] != current["status"]
+    session.commit()
+    return changed
+
+
+def _lock_story(session: Session, story_id: UUID) -> dict | None:
+    row = session.execute(
+        text("SELECT author_id, status FROM stories WHERE id = :id FOR UPDATE"),
+        {"id": story_id},
+    ).mappings().first()
+    return dict(row) if row else None
+
+
+def _daily_limit_reached(session: Session, author_id: UUID) -> int | None:
+    """El tope de la cuenta si ya lo ha alcanzado en las últimas 24 horas."""
+    row = session.execute(
+        text(
+            """
+            SELECT created_at > now() - make_interval(days => :days) AS is_new,
+                   (
+                       SELECT count(*) FROM stories
+                       WHERE author_id = :author_id AND created_at > now() - interval '24 hours'
+                   ) AS recent
+            FROM users
+            WHERE id = :author_id
+            """
+        ),
+        {"author_id": author_id, "days": moderation.NEW_ACCOUNT_DAYS},
+    ).mappings().one()
+    limit = moderation.NEW_ACCOUNT_PER_DAY if row["is_new"] else moderation.STORIES_PER_DAY
+    return limit if row["recent"] >= limit else None
+
+
+def _place_id(session: Session, author_id: UUID, place: PlaceIn) -> UUID:
     existing = session.execute(
         text(
             """
@@ -62,110 +122,170 @@ def create_story(session: Session, author_id: UUID, payload: StoryIn, settings: 
                     ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
                     30
                   )
+              AND (
+                    created_by = :author_id
+                    OR EXISTS (
+                        SELECT 1 FROM stories
+                        WHERE stories.place_id = places.id AND stories.status = 'published'
+                    )
+                  )
             LIMIT 1
             """
         ),
-        {"name": place.name, "lng": place.longitude, "lat": place.latitude},
+        {"name": place.name, "lng": place.longitude, "lat": place.latitude, "author_id": author_id},
     ).scalar()
     if existing is not None:
-        place_id = existing
-    else:
-        place_id = session.execute(
-            text(
-                """
-                INSERT INTO places (name, place_type, description, location, created_by)
-                VALUES (
-                    :name, :place_type, :description,
-                    ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
-                    :created_by
-                )
-                RETURNING id
-                """
-            ),
-            {
-                "name": place.name.strip(),
-                "place_type": place.place_type,
-                "description": place.description,
-                "lng": place.longitude,
-                "lat": place.latitude,
-                "created_by": author_id,
-            },
-        ).scalar_one()
-    story_id = session.execute(
+        return existing
+    return session.execute(
         text(
             """
-            INSERT INTO stories (
-                place_id, author_id, narrator_name, narrator_relation, title, body,
-                transcript, narrator_consent, narrator_deceased, consent_recorded_at,
-                category, decade_approx, original_language, license, status,
-                review_reason, published_at
-            )
+            INSERT INTO places (name, place_type, description, location, created_by)
             VALUES (
-                :place_id, :author_id, :narrator_name, :narrator_relation, :title, :body,
-                :transcript, true, :narrator_deceased, now(),
-                :category, :decade_approx, :original_language, :license, :status,
-                :review_reason, CASE WHEN :status = 'published' THEN now() END
+                :name, :place_type, :description,
+                ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
+                :created_by
             )
             RETURNING id
             """
         ),
         {
-            "place_id": place_id,
-            "author_id": author_id,
-            "narrator_name": payload.narrator_name,
-            "narrator_relation": payload.narrator_relation,
-            "title": payload.title,
-            "body": body,
-            "transcript": _blank_to_none(payload.transcript),
-            "narrator_deceased": payload.narrator_deceased,
-            "category": payload.category,
-            "decade_approx": payload.decade_approx,
-            "original_language": payload.original_language,
-            "license": payload.license,
-            "status": "published" if publish else "pending_review",
-            "review_reason": review_reason,
+            "name": place.name.strip(),
+            "place_type": place.place_type,
+            "description": place.description,
+            "lng": place.longitude,
+            "lat": place.latitude,
+            "created_by": author_id,
         },
     ).scalar_one()
-    session.commit()
-    return story_id
 
 
-def settle_after_audio(session: Session, story_id: UUID, settings: Settings) -> None:
-    """Con el audio ya subido, la que lo esperaba se publica o pasa a revisión."""
-    if settings.auto_publish:
+def _story_values(payload: StoryIn) -> dict:
+    return {
+        "narrator_name": payload.narrator_name,
+        "narrator_relation": payload.narrator_relation,
+        "title": payload.title,
+        "body": _blank_to_none(payload.body),
+        "transcript": _blank_to_none(payload.transcript),
+        "narrator_deceased": payload.narrator_deceased,
+        "category": payload.category,
+        "decade_approx": payload.decade_approx,
+        "original_language": payload.original_language,
+        "license": payload.license,
+    }
+
+
+def _insert_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryIn) -> bool:
+    inserted = session.execute(
+        text(
+            """
+            INSERT INTO stories (
+                id, place_id, author_id, narrator_name, narrator_relation, title, body,
+                transcript, narrator_consent, narrator_deceased, consent_recorded_at,
+                category, decade_approx, original_language, license, status
+            )
+            VALUES (
+                :id, :place_id, :author_id, :narrator_name, :narrator_relation, :title, :body,
+                :transcript, true, :narrator_deceased, now(),
+                :category, :decade_approx, :original_language, :license, 'pending_review'
+            )
+            ON CONFLICT (id) DO NOTHING
+            RETURNING id
+            """
+        ),
+        {
+            **_story_values(payload),
+            "id": story_id,
+            "place_id": _place_id(session, author_id, payload.place),
+            "author_id": author_id,
+        },
+    ).scalar()
+    return inserted is not None
+
+
+def _replace_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryIn) -> None:
+    session.execute(
+        text(
+            """
+            UPDATE stories
+            SET place_id = :place_id, narrator_name = :narrator_name,
+                narrator_relation = :narrator_relation, title = :title, body = :body,
+                transcript = :transcript, narrator_consent = true,
+                narrator_deceased = :narrator_deceased, consent_recorded_at = now(),
+                category = :category, decade_approx = :decade_approx,
+                original_language = :original_language, license = :license
+            WHERE id = :id
+            """
+        ),
+        {
+            **_story_values(payload),
+            "id": story_id,
+            "place_id": _place_id(session, author_id, payload.place),
+        },
+    )
+
+
+def settle(session: Session, story_id: UUID, settings: Settings) -> None:
+    """Decide si una historia en revisión se publica. No hace commit."""
+    row = session.execute(
+        text(
+            """
+            SELECT s.status, s.review_reason, s.title, s.body, s.transcript, s.narrator_name,
+                   s.narrator_relation, s.original_language,
+                   p.name AS place_name, p.description AS place_description
+            FROM stories s
+            JOIN places p ON p.id = s.place_id
+            WHERE s.id = :id
+            FOR UPDATE OF s
+            """
+        ),
+        {"id": story_id},
+    ).mappings().first()
+    # Lo que retiró un moderador no se vuelve a publicar solo.
+    if row is None or row["status"] != "pending_review" or row["review_reason"] == moderation.UNPUBLISHED:
+        return
+    reason = moderation.hold_reason(
+        row["title"],
+        row["body"],
+        row["transcript"],
+        row["narrator_name"],
+        row["narrator_relation"],
+        row["original_language"],
+        row["place_name"],
+        row["place_description"],
+    )
+    if reason is None and not (row["body"] and row["body"].strip()) and not _has_audio(session, story_id):
+        reason = moderation.AWAITING_MEDIA
+    if reason is None and settings.auto_publish:
         session.execute(
             text(
                 """
                 UPDATE stories
                 SET status = 'published', published_at = now(), review_reason = NULL
-                WHERE id = :id AND status = 'pending_review' AND review_reason = :waiting
+                WHERE id = :id
                 """
             ),
-            {"id": story_id, "waiting": moderation.AWAITING_MEDIA},
+            {"id": story_id},
         )
     else:
         session.execute(
+            text("UPDATE stories SET review_reason = :reason WHERE id = :id"),
+            {"id": story_id, "reason": reason},
+        )
+
+
+def _has_audio(session: Session, story_id: UUID) -> bool:
+    return (
+        session.execute(
             text(
                 """
-                UPDATE stories SET review_reason = NULL
-                WHERE id = :id AND review_reason = :waiting
+                SELECT 1 FROM media_assets
+                WHERE story_id = :id AND media_type = 'audio'
                 """
             ),
-            {"id": story_id, "waiting": moderation.AWAITING_MEDIA},
-        )
-    session.commit()
-
-
-def _recent_count(session: Session, author_id: UUID) -> int:
-    return session.execute(
-        text(
-            """
-            SELECT count(*) FROM stories
-            WHERE author_id = :author_id AND created_at > now() - interval '1 hour'
-            """
-        ),
-        {"author_id": author_id},
-    ).scalar_one()
+            {"id": story_id},
+        ).first()
+        is not None
+    )
 
 
 def fetch_story(session: Session, story_id: UUID) -> dict | None:
@@ -246,6 +366,7 @@ def fetch_mine(session: Session, author_id: UUID) -> list[dict]:
             JOIN users u ON u.id = s.author_id
             WHERE s.author_id = :author_id
             ORDER BY s.created_at DESC
+            LIMIT 200
             """
         ),
         {"author_id": author_id},
@@ -253,7 +374,10 @@ def fetch_mine(session: Session, author_id: UUID) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def update_story(session: Session, story_id: UUID, author_id: UUID, patch: StoryPatch) -> None:
+def update_story(
+    session: Session, story_id: UUID, author_id: UUID, patch: StoryPatch, settings: Settings
+) -> None:
+    _lock_story(session, story_id)
     row = fetch_story(session, story_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
@@ -279,6 +403,7 @@ def update_story(session: Session, story_id: UUID, author_id: UUID, patch: Story
         text(f"UPDATE stories SET {assignments} WHERE id = :id"),
         {**changes, "id": story_id},
     )
+    settle(session, story_id, settings)
     session.commit()
 
 
@@ -293,6 +418,7 @@ def fetch_review(session: Session) -> list[dict]:
             WHERE s.status = 'pending_review'
               AND s.review_reason IS DISTINCT FROM 'awaiting_media'
             ORDER BY s.created_at
+            LIMIT 200
             """
         )
     ).mappings()
@@ -380,16 +506,7 @@ def assert_publishable(session: Session, row: dict) -> None:
     if row["status"] != "pending_review":
         raise HTTPException(status.HTTP_409_CONFLICT, "Solo se publica una historia en revisión")
     has_body = bool(row["body"] and row["body"].strip())
-    has_audio = session.execute(
-        text(
-            """
-            SELECT 1 FROM media_assets
-            WHERE story_id = :id AND media_type = 'audio'
-            """
-        ),
-        {"id": row["id"]},
-    ).first()
-    if not has_body and not has_audio:
+    if not has_body and not _has_audio(session, row["id"]):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Hace falta el texto de la historia o un audio",

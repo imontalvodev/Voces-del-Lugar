@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     jwt_ttl_days: int = 7
     media_root: Path = Path("./data/media")
     max_audio_bytes: int = 25 * 1024 * 1024
+    # Espacio de audio por cuenta: unas 40 grabaciones de las más largas.
+    max_user_bytes: int = 1024 * 1024 * 1024
     cors_origins: str = "*"
     # Lo que pasa el filtro se publica sin esperar a nadie.
     auto_publish: bool = True

@@ -1,4 +1,6 @@
+from contextlib import suppress
 from pathlib import Path
+from tempfile import mkstemp
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -7,25 +9,25 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from voces import moderation, notify
+from voces import audio, moderation, notify
 from voces.config import Settings, get_settings
 from voces.db import get_session
 from voces.deps import load_user, optional_user_id, require_user
 from voces.push import Sender
 from voces.routers.push import get_sender
-from voces.stories import can_read, fetch_story, media_for, settle_after_audio, to_story
+from voces.stories import can_read, fetch_story, media_for, settle, to_story
 
 router = APIRouter(tags=["media"])
 
-AUDIO_TYPES = {
-    "audio/mpeg",
-    "audio/mp4",
-    "audio/aac",
-    "audio/wav",
-    "audio/x-wav",
-    "audio/webm",
-    "audio/ogg",
-    "application/octet-stream",
+CHUNK_BYTES = 1024 * 1024
+MEDIA_TYPES = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+    ".aac": "audio/aac",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".webm": "audio/webm",
 }
 
 
@@ -39,47 +41,94 @@ def upload_audio(
     sender: Annotated[Sender, Depends(get_sender)],
     background: BackgroundTasks,
 ):
-    row = fetch_story(session, story_id)
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
-    if row["author_id"] != user["id"]:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo quien subió la historia puede añadir el audio")
-    # Una escrita que se publicó sola puede recibir después su único audio.
-    has_audio = bool(media_for(session, [story_id]).get(story_id))
-    if row["status"] not in ("draft", "pending_review") and (row["status"] != "published" or has_audio):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Esta historia ya no admite audio")
-    content_type = (file.content_type or "").split(";")[0].strip().lower()
-    if content_type not in AUDIO_TYPES:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "El archivo tiene que ser un audio")
-    payload = file.file.read(settings.max_audio_bytes + 1)
-    if not payload:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "El audio está vacío")
-    if len(payload) > settings.max_audio_bytes:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "El audio pasa de 25 MB")
+    # Se comprueba antes de copiar nada y otra vez con la historia bloqueada.
+    _check_admits_audio(session, story_id, user["id"])
+    temporary = _save_upload(file, settings)
+    destination = None
+    stored = False
+    try:
+        probed = audio.probe(temporary)
+        if probed is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Ese archivo no es un audio que se pueda escuchar"
+            )
+        suffix, seconds = probed
+        size = temporary.stat().st_size
 
-    media_id = uuid4()
-    suffix = _suffix(file.filename, content_type)
-    storage_key = f"{story_id}/{media_id}{suffix}"
-    destination = Path(settings.media_root) / storage_key
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(payload)
-    session.execute(
-        text(
-            """
-            INSERT INTO media_assets (id, story_id, media_type, storage_key, processing_status)
-            VALUES (:id, :story_id, 'audio', :storage_key, 'done')
-            """
-        ),
-        {"id": media_id, "story_id": story_id, "storage_key": storage_key},
-    )
-    session.commit()
-    settle_after_audio(session, story_id, settings)
+        # La cuenta se bloquea para que dos subidas a la vez no se salten el tope.
+        session.execute(text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]})
+        session.execute(text("SELECT 1 FROM stories WHERE id = :id FOR UPDATE"), {"id": story_id})
+        before = _check_admits_audio(session, story_id, user["id"])
+        used = session.execute(
+            text(
+                """
+                SELECT COALESCE(SUM(m.size_bytes), 0)
+                FROM media_assets m
+                JOIN stories s ON s.id = m.story_id
+                WHERE s.author_id = :author_id
+                  AND NOT (m.story_id = :story_id AND m.media_type = 'audio')
+                """
+            ),
+            {"author_id": user["id"], "story_id": story_id},
+        ).scalar_one()
+        if used + size > settings.max_user_bytes:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE, "Has llegado al espacio máximo de tu cuenta"
+            )
+
+        replaced = session.execute(
+            text(
+                """
+                DELETE FROM media_assets
+                WHERE story_id = :story_id AND media_type = 'audio'
+                RETURNING storage_key
+                """
+            ),
+            {"story_id": story_id},
+        ).scalars().all()
+        media_id = uuid4()
+        storage_key = f"{story_id}/{media_id}{suffix}"
+        destination = Path(settings.media_root) / storage_key
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary.replace(destination)
+        session.execute(
+            text(
+                """
+                INSERT INTO media_assets
+                    (id, story_id, media_type, storage_key, duration_seconds, size_bytes, processing_status)
+                VALUES (:id, :story_id, 'audio', :storage_key, :seconds, :size, 'done')
+                """
+            ),
+            {
+                "id": media_id,
+                "story_id": story_id,
+                "storage_key": storage_key,
+                "seconds": seconds,
+                "size": size,
+            },
+        )
+        settle(session, story_id, settings)
+        session.commit()
+        stored = True
+    finally:
+        temporary.unlink(missing_ok=True)
+        if not stored and destination is not None:
+            destination.unlink(missing_ok=True)
+
+    for old_key in replaced:
+        # Ya está confirmado: si el viejo no se puede borrar, la subida sigue siendo buena.
+        with suppress(OSError):
+            (Path(settings.media_root) / old_key).unlink(missing_ok=True)
     after = fetch_story(session, story_id)
-    if row["review_reason"] == moderation.AWAITING_MEDIA:
-        if after["status"] == "published":
+    if after["status"] == "published":
+        if before["status"] != "published":
             background.add_task(notify.published, sender, story_id, by_moderator=False)
-        else:
-            background.add_task(notify.needs_review, sender, story_id)
+    elif (
+        before["review_reason"] == moderation.AWAITING_MEDIA
+        and after["status"] == "pending_review"
+        and after["review_reason"] is None
+    ):
+        background.add_task(notify.needs_review, sender, story_id)
     return to_story(after, media_for(session, [story_id]).get(story_id, []))
 
 
@@ -108,20 +157,47 @@ def download(
     path = Path(settings.media_root) / asset["storage_key"]
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "El archivo no está en el disco")
-    return FileResponse(path)
+    return FileResponse(
+        path,
+        media_type=MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
-def _suffix(filename: str | None, content_type: str) -> str:
-    if filename and "." in filename:
-        ext = filename.rsplit(".", 1)[-1].lower()
-        if ext in {"mp3", "m4a", "aac", "wav", "webm", "ogg", "mp4"}:
-            return f".{ext}"
-    return {
-        "audio/mpeg": ".mp3",
-        "audio/mp4": ".m4a",
-        "audio/aac": ".aac",
-        "audio/wav": ".wav",
-        "audio/x-wav": ".wav",
-        "audio/webm": ".webm",
-        "audio/ogg": ".ogg",
-    }.get(content_type, ".bin")
+def _check_admits_audio(session: Session, story_id: UUID, user_id: UUID) -> dict:
+    row = fetch_story(session, story_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    if row["author_id"] != user_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo quien subió la historia puede añadir el audio")
+    # Una escrita que se publicó sola puede recibir después su único audio.
+    has_audio = bool(media_for(session, [story_id]).get(story_id))
+    if row["status"] not in ("draft", "pending_review") and (row["status"] != "published" or has_audio):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta historia ya no admite audio")
+    return row
+
+
+def _save_upload(file: UploadFile, settings: Settings) -> Path:
+    """Copia la subida por trozos a un temporal dentro de media_root."""
+    root = Path(settings.media_root)
+    root.mkdir(parents=True, exist_ok=True)
+    descriptor, name = mkstemp(dir=root, prefix=".subida-")
+    temporary = Path(name)
+    complete = False
+    try:
+        size = 0
+        with open(descriptor, "wb") as target:
+            while chunk := file.file.read(CHUNK_BYTES):
+                size += len(chunk)
+                if size > settings.max_audio_bytes:
+                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "El audio pasa de 25 MB")
+                target.write(chunk)
+        if size == 0:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "El audio está vacío")
+        # mkstemp lo deja solo para su dueño.
+        temporary.chmod(0o644)
+        complete = True
+    finally:
+        if not complete:
+            temporary.unlink(missing_ok=True)
+    return temporary

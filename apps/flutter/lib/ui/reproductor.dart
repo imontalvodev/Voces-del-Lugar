@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:voces/api.dart';
 import 'package:voces/duraciones.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
@@ -103,7 +105,19 @@ class _ReproductorState extends State<Reproductor> {
 
   Future<bool> _abrir() async {
     try {
-      await _player.setUrl(widget.url);
+      final api = context.getInheritedWidgetOfExactType<ApiScope>()?.api;
+      final cabeceras = api != null && widget.url.startsWith('$apiBase/') ? api.cabecerasAudio : <String, String>{};
+      if (cabeceras.isEmpty) {
+        await _player.setUrl(widget.url);
+      } else if (!kIsWeb) {
+        await _player.setUrl(widget.url, headers: cabeceras);
+      } else {
+        try {
+          await _player.setUrl(widget.url);
+        } catch (_) {
+          await _player.setUrl((await api!.audioComoDatos(widget.url)).toString());
+        }
+      }
       return true;
     } catch (_) {
       return false;

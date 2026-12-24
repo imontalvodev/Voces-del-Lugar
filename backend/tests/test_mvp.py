@@ -5,16 +5,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-from conftest import ROOT, register as _register, story as _story
-
-
-def test_primera_cuenta_es_admin_y_la_segunda_no(client: TestClient):
-    admin = _register(client, "ana@example.com", "Ana")
-    other = _register(client, "luis@example.com", "Luis")
-    admin_me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin}"})
-    other_me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {other}"})
-    assert admin_me.json()["role"] == "admin"
-    assert other_me.json()["role"] == "contributor"
+from conftest import ROOT, register as _register, story as _story, wav
 
 
 def test_sin_consentimiento_no_se_crea(client: TestClient):
@@ -57,7 +48,7 @@ def test_historia_en_el_mapa_tras_publicar_y_audio(client: TestClient):
     audio = client.post(
         f"/api/v1/stories/{story['id']}/audio",
         headers=headers,
-        files={"file": ("voz.wav", b"RIFF....WAVE", "audio/wav")},
+        files={"file": ("voz.wav", wav(), "audio/wav")},
     )
     assert audio.status_code == 201, audio.text
     assert audio.json()["media"][0]["processing_status"] == "done"

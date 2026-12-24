@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import auth, register, story
+from conftest import auth, register, story, wav
 from voces.moderation import hold_reason, junk_reason
 
 
@@ -105,7 +105,7 @@ def test_la_de_solo_audio_se_publica_cuando_llega_el_audio(auto_client: TestClie
     audio = auto_client.post(
         f"/api/v1/stories/{created['id']}/audio",
         headers=auth(token),
-        files={"file": ("voz.m4a", b"....ftypM4A", "audio/mp4")},
+        files={"file": ("voz.wav", wav(), "audio/wav")},
     )
     assert audio.status_code == 201, audio.text
     assert audio.json()["status"] == "published"
@@ -121,7 +121,7 @@ def test_sin_publicacion_automatica_el_audio_la_deja_lista_para_revisar(client: 
     client.post(
         f"/api/v1/stories/{created['id']}/audio",
         headers=auth(token),
-        files={"file": ("voz.m4a", b"....ftypM4A", "audio/mp4")},
+        files={"file": ("voz.wav", wav(), "audio/wav")},
     )
     queue = client.get("/api/v1/stories/review", headers=auth(admin)).json()
     assert [(item["id"], item["review_reason"]) for item in queue] == [(created["id"], None)]
@@ -134,25 +134,15 @@ def test_el_audio_de_una_escrita_ya_publicada_se_puede_anadir(auto_client: TestC
     first = auto_client.post(
         f"/api/v1/stories/{created['id']}/audio",
         headers=auth(token),
-        files={"file": ("voz.m4a", b"....ftypM4A", "audio/mp4")},
+        files={"file": ("voz.wav", wav(), "audio/wav")},
     )
     assert first.status_code == 201, first.text
     second = auto_client.post(
         f"/api/v1/stories/{created['id']}/audio",
         headers=auth(token),
-        files={"file": ("otra.m4a", b"....ftypM4A", "audio/mp4")},
+        files={"file": ("otra.wav", wav(), "audio/wav")},
     )
     assert second.status_code == 409
-
-
-def test_muchas_seguidas_esperan_al_admin(auto_client: TestClient):
-    token = register(auto_client, "ana@example.com")
-    statuses = [
-        auto_client.post("/api/v1/stories", json=story(f"Historia {n}"), headers=auth(token)).json()
-        for n in ("una", "dos", "tres", "cuatro", "cinco", "seis")
-    ]
-    assert [s["status"] for s in statuses[:5]] == ["published"] * 5
-    assert (statuses[5]["status"], statuses[5]["review_reason"]) == ("pending_review", "many")
 
 
 def test_corregir_con_basura_no_se_deja(client: TestClient):

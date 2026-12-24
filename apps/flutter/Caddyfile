@@ -2,10 +2,27 @@
 # el HTTPS. Con un dominio (voces.example) Caddy pide su propio certificado.
 # SITE_ADDRESS=https:// con TLS_MODE=internal sirve HTTPS en cualquier nombre o
 # IP con un certificado propio de Caddy, sin dominio (el navegador avisa una vez).
+{
+	servers {
+		# Detrás de otro proxy de casa, la IP de quien entra viene en su cabecera.
+		trusted_proxies static private_ranges
+	}
+}
+
 {$SITE_ADDRESS::80} {
 	import /etc/caddy/tls-{$TLS_MODE:none}.conf
 	encode zstd gzip
+	@audio path_regexp ^/api/v1/stories/[^/]+/audio$
+	handle @audio {
+		request_body {
+			max_size 26MB
+		}
+		reverse_proxy api:8000
+	}
 	handle /api/* {
+		request_body {
+			max_size 1MB
+		}
 		reverse_proxy api:8000
 	}
 	handle {

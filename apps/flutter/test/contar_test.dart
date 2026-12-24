@@ -8,6 +8,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:voces/api.dart';
@@ -32,8 +33,11 @@ Future<_Llamadas> _asistente(
   bool conCuenta = true,
   String estado = 'pending_review',
   http.Response? Function(http.Request request)? responder,
+  Borrador? borrador,
+  GlobalKey<ContarPageState>? clave,
 }) async {
   SharedPreferences.setMockInitialValues({});
+  await borrador?.guardar();
   tester.view.physicalSize = const Size(412, 1800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -71,6 +75,7 @@ Future<_Llamadas> _asistente(
       child: MaterialApp(
         theme: vdlTheme(VdlColors.claro, Brightness.light),
         home: ContarPage(
+          key: clave,
           api: api,
           conTeselas: false,
           permisoMicro: () async => EstadoPermiso.concedido,
@@ -208,7 +213,8 @@ void main() {
 
     final alta = llamadas.peticiones.single;
     final cuerpo = jsonDecode(alta.body) as Map<String, dynamic>;
-    expect(alta.url.path, '/api/v1/stories');
+    expect(alta.method, 'PUT');
+    expect(alta.url.path, matches(RegExp(r'^/api/v1/stories/[0-9a-f-]{36}$')));
     expect(cuerpo['title'], 'La noche que se heló la fuente');
     expect(cuerpo['body'], 'Aquel invierno se heló la fuente.');
     expect(cuerpo['category'], 'anecdota');
@@ -384,5 +390,100 @@ void main() {
     expect(find.text('Falta una app de avisos'), findsOneWidget);
     await _pulsar(tester, 'Entendido');
     expect(find.text('¿Te avisamos cuando se publique?'), findsOneWidget);
+  });
+
+  testWidgets('una historia a medias vuelve entera, y sigue entera en el móvil', (tester) async {
+    final clave = GlobalKey<ContarPageState>();
+    final aMedias = Borrador()
+      ..sitio = 'La fuente'
+      ..lat = 40.2
+      ..lng = -3.7
+      ..modo = 'escribir'
+      ..titulo = 'La noche que se heló'
+      ..texto = 'Aquel invierno se heló la fuente.'
+      ..epoca = 'Años 50'
+      ..narrador = 'Carmen'
+      ..parentesco = 'abuela'
+      ..tipo = 'anecdota'
+      ..paso = 2;
+    await _asistente(tester, borrador: aMedias, clave: clave);
+    expect(find.text('La noche que se heló'), findsOneWidget);
+    expect(find.text('Aquel invierno se heló la fuente.'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 400));
+    final guardado = (await Borrador.cargar())!;
+    expect(guardado.id, aMedias.id);
+    expect(
+      [guardado.sitio, guardado.titulo, guardado.texto, guardado.epoca, guardado.narrador, guardado.parentesco],
+      ['La fuente', 'La noche que se heló', 'Aquel invierno se heló la fuente.', 'Años 50', 'Carmen', 'abuela'],
+    );
+  });
+
+  testWidgets('contar otra desde el mapa tras guardar no toca la anterior', (tester) async {
+    final clave = GlobalKey<ContarPageState>();
+    final llamadas = await _asistente(tester, clave: clave);
+    await _rellenar(tester);
+    await _pulsar(tester, 'Guardar la historia');
+    expect(find.text('Gracias. Tu historia está guardada.'), findsOneWidget);
+    final primera = llamadas.peticiones.single.url.path;
+
+    await clave.currentState!.empezarEn(const LatLng(40.3, -3.6), 'El lavadero');
+    await tester.pumpAndSettle();
+    expect(find.text('El lavadero'), findsOneWidget);
+    await _pulsar(tester, 'Siguiente: historia');
+    expect(find.text('La noche que se heló la fuente'), findsNothing);
+    await _pulsar(tester, 'Escribir');
+    await tester.enterText(find.byType(TextField).at(0), 'Allí se lavaba.');
+    await tester.enterText(find.byType(TextField).at(1), 'El lavadero viejo');
+    await _pulsar(tester, 'Anécdota');
+    await _pulsar(tester, 'Siguiente: quién la cuenta');
+    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
+    await _pulsar(tester, 'Guardar la historia');
+    expect(llamadas.peticiones, hasLength(2));
+    expect(llamadas.peticiones.last.method, 'PUT');
+    expect(llamadas.peticiones.last.url.path, isNot(primera));
+  });
+
+  testWidgets('empezar en otro sitio con una a medias pregunta y no la mueve', (tester) async {
+    final clave = GlobalKey<ContarPageState>();
+    final aMedias = Borrador()
+      ..sitio = 'La fuente'
+      ..lat = 40.2
+      ..lng = -3.7;
+    await _asistente(tester, borrador: aMedias, clave: clave);
+    clave.currentState!.empezarEn(const LatLng(41, -4), 'El lavadero').ignore();
+    await tester.pumpAndSettle();
+    expect(find.text('Tienes una historia a medias'), findsOneWidget);
+    await _pulsar(tester, 'Seguir con la que tenía');
+    await tester.pump(const Duration(milliseconds: 400));
+    final guardado = (await Borrador.cargar())!;
+    expect([guardado.id, guardado.sitio, guardado.lat], [aMedias.id, 'La fuente', 40.2]);
+  });
+
+  testWidgets('si se pierde la respuesta, volver a guardar repite la misma historia', (tester) async {
+    var veces = 0;
+    final llamadas = await _asistente(
+      tester,
+      responder: (_) => ++veces == 1 ? throw http.ClientException('Sin respuesta del servidor') : null,
+    );
+    await _rellenar(tester);
+    await _pulsar(tester, 'Guardar la historia');
+    expect(find.text('Gracias. Tu historia está guardada.'), findsNothing);
+    await _pulsar(tester, 'Volver a intentarlo');
+    expect(find.text('Gracias. Tu historia está guardada.'), findsOneWidget);
+    expect(llamadas.peticiones.map((p) => p.url.path).toSet(), hasLength(1));
+    expect(llamadas.peticiones.last.body, llamadas.peticiones.first.body);
+  });
+
+  testWidgets('dejarlo para luego sale y conserva la historia', (tester) async {
+    final llamadas = await _asistente(tester);
+    await _marcarSitio(tester);
+    await tester.enterText(find.byType(TextField).last, 'La fuente');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _pulsar(tester, 'Guardar y seguir luego');
+    expect(llamadas.salidas, 1);
+    expect((await Borrador.cargar())!.sitio, 'La fuente');
   });
 }
