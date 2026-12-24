@@ -10,6 +10,7 @@ from PIL import Image, ImageOps
 MAKE_BYTES = 1024 * 1024 * 1024
 MAKE_SECONDS = 15
 MAX_PIXELS = 60_000_000
+MAX_PIXELS_WHOLE = 40_000_000
 MAX_SIDE = 1600
 QUALITY = 82
 
@@ -35,7 +36,8 @@ def make(source: Path, target: Path) -> tuple[int, int] | None:
 def _make(source: Path, target: Path) -> tuple[int, int]:
     with Image.open(source, formats=("JPEG", "PNG", "WEBP")) as image:
         # Al abrir solo se ha leído la cabecera.
-        if image.width * image.height > MAX_PIXELS:
+        limit = MAX_PIXELS_WHOLE if image.format in ("PNG", "WEBP") else MAX_PIXELS
+        if image.width * image.height > limit:
             raise ValueError("demasiados píxeles")
         scale = min(1, MAX_SIDE / max(image.size))
         # Solo afecta a los JPEG: se decodifican ya reducidos.

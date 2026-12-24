@@ -2,18 +2,17 @@
 y desaparecen cuando tienen que desaparecer."""
 
 import io
-import struct
 import time
-import zlib
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageCms
 
 from conftest import auth, register, story, wav
-from voces.config import get_settings
+from voces import limits
+from voces.config import Settings, get_settings
 from voces.main import app
 
 
@@ -21,21 +20,6 @@ def _image(kind: str = "JPEG", size=(80, 60), mode: str = "RGB", color=(120, 60,
     out = io.BytesIO()
     Image.new(mode, size, color).save(out, kind, **options)
     return out.getvalue()
-
-
-def _bomb(side: int = 60000) -> bytes:
-    """Un PNG de pocos bytes que dice medir una barbaridad."""
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(bytes(1000)))
-        + chunk(b"IEND", b"")
-    )
 
 
 def _create(client: TestClient, token: str, **changes) -> dict:
@@ -65,9 +49,10 @@ def _photos(body: dict) -> list[dict]:
     return [item for item in body["media"] if item["media_type"] == "photo"]
 
 
-def _path(story_id, photo_id) -> Path:
+def _on_disk(story_id) -> list[Path]:
+    """Las fotos de la historia que hay en el disco: el nombre cambia en cada subida."""
     root = app.dependency_overrides.get(get_settings, get_settings)().media_root
-    return Path(root) / str(story_id) / f"{photo_id}.jpg"
+    return sorted((Path(root) / str(story_id)).glob("*.jpg"))
 
 
 def _served(client: TestClient, token: str, response) -> bytes:
@@ -100,13 +85,27 @@ def test_se_endereza_y_no_quedan_metadatos(client: TestClient):
     exif[0x0112] = 6
     exif[0x010F] = "CamaraSecreta"
     exif[0x8825] = {1: "N", 2: (40.0, 25.0, 0.0), 3: "W", 4: (3.0, 42.0, 0.0)}
-    original = _image(size=(200, 100), exif=exif)
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    original = _image(
+        size=(200, 100),
+        exif=exif,
+        icc_profile=profile,
+        comment=b"ComentarioSecreto",
+        xmp=b'<x:xmpmeta xmlns:x="adobe:ns:meta/">XmpSecreto</x:xmpmeta>',
+    )
     assert b"CamaraSecreta" in original
+    assert b"ICC_PROFILE" in original
+    assert b"ComentarioSecreto" in original
+    assert b"XmpSecreto" in original
 
     data = _served(client, token, _upload(client, token, created["id"], content=original))
 
     assert b"Exif" not in data
     assert b"CamaraSecreta" not in data
+    assert b"ICC_PROFILE" not in data
+    assert b"ComentarioSecreto" not in data
+    assert b"XmpSecreto" not in data
+    assert b"ns.adobe.com/xap" not in data
     with Image.open(io.BytesIO(data)) as image:
         assert image.size == (100, 200)
         assert dict(image.getexif()) == {}
@@ -150,7 +149,7 @@ def test_lo_que_no_es_una_foto_no_se_guarda(client: TestClient, content: bytes):
     response = _upload(client, token, created["id"], photo_id, content=content)
 
     assert response.status_code == 422, response.text
-    assert not _path(created["id"], photo_id).exists()
+    assert _on_disk(created["id"]) == []
     read = client.get(f"/api/v1/stories/{created['id']}", headers=auth(token)).json()
     assert _photos(read) == []
 
@@ -158,12 +157,104 @@ def test_lo_que_no_es_una_foto_no_se_guarda(client: TestClient, content: bytes):
 def test_una_bomba_de_descompresion_se_rechaza_pronto(client: TestClient):
     token = register(client, "ana@example.com")
     created = _create(client, token)
+    content = _image("PNG", size=(7000, 7000), mode="1", color=0)
     started = time.monotonic()
 
-    response = _upload(client, token, created["id"], content=_bomb(), name="foto.png", kind="image/png")
+    response = _upload(client, token, created["id"], content=content, name="foto.png", kind="image/png")
 
     assert response.status_code == 422, response.text
     assert time.monotonic() - started < 10
+
+
+def test_un_jpeg_del_mismo_tamaño_si_vale(client: TestClient):
+    token = register(client, "ana@example.com")
+    created = _create(client, token)
+    content = _image(size=(7000, 7000), mode="L", color=128)
+
+    data = _served(client, token, _upload(client, token, created["id"], content=content))
+
+    with Image.open(io.BytesIO(data)) as image:
+        assert image.size == (1600, 1600)
+
+
+def test_el_espacio_de_la_cuenta_tambien_cuenta_las_fotos(client: TestClient):
+    token = register(client, "ana@example.com")
+    created = _create(client, token)
+    size = len(_served(client, token, _upload(client, token, created["id"])))
+    first = _on_disk(created["id"])
+
+    app.dependency_overrides[get_settings] = lambda: Settings(auto_publish=False, max_user_bytes=size + 10)
+    try:
+        response = _upload(client, token, created["id"])
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+    assert response.status_code == 413, response.text
+    assert _on_disk(created["id"]) == first
+
+
+def test_el_id_de_una_foto_de_otra_historia_no_vale(client: TestClient):
+    token = register(client, "ana@example.com")
+    first = _create(client, token)
+    second = _create(client, token, title="Otra historia")
+    photo_id = uuid4()
+    assert _upload(client, token, first["id"], photo_id).status_code == 201
+
+    response = _upload(client, token, second["id"], photo_id)
+
+    assert response.status_code == 409, response.text
+
+
+def test_una_foto_nueva_reabre_el_aviso_grave_hasta_la_siguiente_revision(auto_client: TestClient):
+    admin = register(auto_client, "admin@example.com")
+    ana = register(auto_client, "ana@example.com")
+    luis = register(auto_client, "luis@example.com", "Luis")
+    eva = register(auto_client, "eva@example.com", "Eva")
+    pepe = register(auto_client, "pepe@example.com", "Pepe")
+    created = _create(auto_client, ana)
+    url = f"/api/v1/stories/{created['id']}"
+
+    def report(token: str) -> None:
+        limits.reset_all()
+        response = auto_client.post(f"{url}/report", json={"reason": "offensive"}, headers=auth(token))
+        assert response.status_code == 204, response.text
+
+    def publish() -> None:
+        response = auto_client.post(f"{url}/publish", headers=auth(admin))
+        assert response.status_code == 200, response.text
+
+    report(luis)
+    assert auto_client.get(url).status_code == 200
+    # El moderador la revisa: la saca y la vuelve a publicar.
+    assert auto_client.post(f"{url}/unpublish", headers=auth(admin)).status_code == 200
+    publish()
+
+    assert _upload(auto_client, ana, created["id"]).status_code == 201
+    report(eva)
+    assert auto_client.get(url).status_code == 404
+
+    publish()
+    report(pepe)
+    assert auto_client.get(url).status_code == 200
+
+
+def test_la_cache_de_una_foto_depende_de_si_esta_publicada(client: TestClient):
+    admin = register(client, "admin@example.com")
+    ana = register(client, "ana@example.com")
+    created = _create(client, ana)
+    response = _upload(client, ana, created["id"])
+    assert response.status_code == 201, response.text
+    [photo] = _photos(response.json())
+
+    pending = client.get(photo["url"], headers=auth(ana))
+    assert pending.status_code == 200, pending.text
+    assert "no-store" in pending.headers["cache-control"]
+
+    published = client.post(f"/api/v1/stories/{created['id']}/publish", headers=auth(admin))
+    assert published.status_code == 200, published.text
+    seen = client.get(photo["url"])
+    assert seen.status_code == 200, seen.text
+    assert "authorization" in seen.headers["vary"].lower()
 
 
 # --- Quién y cuántas ---
@@ -219,13 +310,12 @@ def test_el_autor_quita_una_foto_y_nadie_mas(client: TestClient):
     created = _create(client, ana)
     photo_id = uuid4()
     [photo] = _photos(_upload(client, ana, created["id"], photo_id).json())
-    path = _path(created["id"], photo_id)
-    assert path.is_file()
+    assert len(_on_disk(created["id"])) == 1
 
     assert client.delete(photo["url"], headers=auth(luis)).status_code == 404
-    assert path.is_file()
+    assert len(_on_disk(created["id"])) == 1
     assert client.delete(photo["url"], headers=auth(ana)).status_code == 204
-    assert not path.exists()
+    assert _on_disk(created["id"]) == []
     assert client.get(photo["url"], headers=auth(ana)).status_code == 404
 
 
@@ -263,7 +353,7 @@ def test_cambiar_el_audio_conserva_las_fotos(client: TestClient):
     after = _audio(client, token, created["id"]).json()
 
     assert sorted(item["media_type"] for item in after["media"]) == ["audio", "photo"]
-    assert _path(created["id"], photo_id).is_file()
+    assert len(_on_disk(created["id"])) == 1
 
 
 def test_borrar_la_historia_se_lleva_las_fotos(client: TestClient):
@@ -274,7 +364,7 @@ def test_borrar_la_historia_se_lleva_las_fotos(client: TestClient):
 
     assert client.delete(f"/api/v1/stories/{created['id']}", headers=auth(token)).status_code == 204
 
-    assert not _path(created["id"], photo_id).exists()
+    assert _on_disk(created["id"]) == []
 
 
 def test_borrar_la_cuenta_se_lleva_las_fotos(client: TestClient):
@@ -289,7 +379,7 @@ def test_borrar_la_cuenta_se_lleva_las_fotos(client: TestClient):
     )
 
     assert response.status_code == 204, response.text
-    assert not _path(created["id"], photo_id).exists()
+    assert _on_disk(created["id"]) == []
 
 
 @pytest.mark.parametrize(

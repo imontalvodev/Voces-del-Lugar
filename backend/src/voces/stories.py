@@ -1,5 +1,3 @@
-import re
-import unicodedata
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
@@ -452,29 +450,33 @@ def fetch_nearby(session: Session, lat: float, lng: float, radius_m: float) -> l
 
 
 def fetch_search(session: Session, q: str, limit: int = 8) -> list[dict]:
-    plain = "".join(c for c in unicodedata.normalize("NFKD", q) if not unicodedata.combining(c)).lower()
-    words = [word.replace("_", "") for word in re.findall(r"\w+", plain)]
-    words = [word for word in words if word][:8]
+    # PostgreSQL no admite el carácter nulo en un texto.
+    plain = session.execute(text("SELECT voces_words(:q)"), {"q": q.replace("\x00", " ")}).scalar_one()
+    words = plain.lower().split()[:8]
     if not words:
         return []
     rows = session.execute(
         text(
             f"""
+            WITH wanted AS (
+                SELECT CASE
+                    WHEN numnode(to_tsquery('spanish', :query)) > 0 THEN to_tsquery('spanish', :query)
+                    ELSE to_tsquery('simple', :last)
+                END AS tsq
+            )
             SELECT {STORY_COLUMNS}
             FROM stories s
             JOIN places p ON p.id = s.place_id
             JOIN users u ON u.id = s.author_id
+            CROSS JOIN wanted
             WHERE s.status = 'published'
-              AND numnode(to_tsquery('spanish', :query)) > 0
-              AND (s.search || to_tsvector('spanish', voces_unaccent(p.name))) @@ to_tsquery('spanish', :query)
-            ORDER BY ts_rank(
-                       s.search || to_tsvector('spanish', voces_unaccent(p.name)),
-                       to_tsquery('spanish', :query)
-                     ) DESC, s.published_at DESC
+              AND (s.search || to_tsvector('spanish', voces_words(p.name))) @@ wanted.tsq
+            ORDER BY ts_rank(s.search || to_tsvector('spanish', voces_words(p.name)), wanted.tsq) DESC,
+                     s.published_at DESC
             LIMIT :limit
             """
         ),
-        {"query": " & ".join(f"{word}:*" for word in words), "limit": limit},
+        {"query": " & ".join(f"{word}:*" for word in words), "last": f"{words[-1]}:*", "limit": limit},
     ).mappings()
     return [dict(row) for row in rows]
 
@@ -568,6 +570,13 @@ def delete_story(session: Session, story_id: UUID, user: dict) -> list[str]:
     """Borra la historia y devuelve las claves de sus ficheros."""
     from voces import people
 
+    # Orden de bloqueo de todo el fichero: cuenta, historia, lugar y personas.
+    author_id = session.execute(
+        text("SELECT author_id FROM stories WHERE id = :id"), {"id": story_id}
+    ).scalar_one_or_none()
+    if author_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    _lock_account(session, author_id)
     current = _lock_story(session, story_id)
     if current is None or (current["author_id"] != user["id"] and user["role"] != "admin"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
@@ -578,8 +587,6 @@ def delete_story(session: Session, story_id: UUID, user: dict) -> list[str]:
     session.execute(
         text("INSERT INTO deleted_stories (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": story_id}
     )
-    if current["person_id"] is not None:
-        people.drop_orphans(session, [current["person_id"]])
     values = {"id": current["place_id"]}
     # Primero se bloquea: así el borrado ve las historias que otra petición acabe de guardar en él.
     session.execute(text("SELECT 1 FROM places WHERE id = :id FOR UPDATE"), values)
@@ -592,6 +599,8 @@ def delete_story(session: Session, story_id: UUID, user: dict) -> list[str]:
         ),
         values,
     )
+    if current["person_id"] is not None:
+        people.drop_orphans(session, [current["person_id"]])
     session.commit()
     return list(keys)
 

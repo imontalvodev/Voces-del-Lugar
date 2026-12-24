@@ -1,6 +1,7 @@
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import mkstemp
+from threading import BoundedSemaphore
 from time import time
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -15,6 +16,7 @@ from voces import audio, moderation, notify, photo
 from voces.config import Settings, get_settings
 from voces.db import get_session
 from voces.deps import optional_user, require_user
+from voces.limits import RateLimiter
 from voces.push import Sender
 from voces.routers.push import get_sender
 from voces.stories import can_read, fetch_story, media_for, settle, to_story
@@ -35,6 +37,22 @@ MEDIA_TYPES = {
     ".webm": "audio/webm",
 }
 
+upload_limiter = RateLimiter(60, 10 * 60)
+_processing = BoundedSemaphore(2)
+
+
+@contextmanager
+def _processing_slot():
+    if not _processing.acquire(timeout=20):
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Hay mucha gente subiendo archivos. Prueba en un momento.",
+        )
+    try:
+        yield
+    finally:
+        _processing.release()
+
 
 @router.post("/stories/{story_id}/audio", status_code=status.HTTP_201_CREATED)
 def upload_audio(
@@ -47,12 +65,15 @@ def upload_audio(
     background: BackgroundTasks,
 ):
     # Se comprueba antes de copiar nada y otra vez con la historia bloqueada.
+    upload_limiter.check(str(user["id"]))
     _check_admits_audio(session, story_id, user["id"])
+    session.rollback()
     temporary = _save_upload(file, settings)
     destination = None
     stored = False
     try:
-        probed = audio.probe(temporary)
+        with _processing_slot():
+            probed = audio.probe(temporary)
         if probed is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Ese archivo no es un audio que se pueda escuchar"
@@ -135,10 +156,12 @@ def upload_photo(
     settings: Annotated[Settings, Depends(get_settings)],
 ):
     # Se comprueba antes de copiar nada y otra vez con la historia bloqueada.
+    upload_limiter.check(str(user["id"]))
     row, repeated = _check_admits_photo(session, story_id, photo_id, user["id"])
     if repeated:
         response.status_code = status.HTTP_200_OK
         return to_story(row, media_for(session, [story_id]).get(story_id, []))
+    session.rollback()
     temporary = _save_upload(
         file, settings, too_large="La foto pasa de 25 MB", empty="La foto está vacía"
     )
@@ -146,9 +169,11 @@ def upload_photo(
     destination = None
     stored = False
     try:
-        if photo.make(temporary, processed) is None:
+        with _processing_slot():
+            made = photo.make(temporary, processed)
+        if made is None:
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Ese archivo no es una foto que se pueda ver"
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Esa foto no se puede ver o es demasiado grande"
             )
         processed.chmod(0o644)
         size = processed.stat().st_size
@@ -161,7 +186,7 @@ def upload_photo(
             return to_story(row, media_for(session, [story_id]).get(story_id, []))
         _check_room(session, settings, user["id"], size)
 
-        storage_key = f"{story_id}/{photo_id}.jpg"
+        storage_key = f"{story_id}/{uuid4()}.jpg"
         destination = Path(settings.media_root) / storage_key
         destination.parent.mkdir(parents=True, exist_ok=True)
         processed.replace(destination)
@@ -249,7 +274,11 @@ def download(
     session.close()
     headers = {"X-Content-Type-Options": "nosniff"}
     if asset["media_type"] == "photo":
-        headers["Cache-Control"] = "private, max-age=3600"
+        if story["status"] == "published":
+            headers["Cache-Control"] = "private, max-age=3600"
+            headers["Vary"] = "Authorization"
+        else:
+            headers["Cache-Control"] = "no-store"
     return FileResponse(
         path,
         media_type=MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),

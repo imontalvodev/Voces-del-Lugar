@@ -107,21 +107,33 @@ def _must_hide(session: Session, story_id: UUID, user_id: UUID | None, reason: s
             """
             SELECT count(DISTINCT ip_key) FILTER (WHERE resolved_at IS NULL) AS open,
                    count(*) FILTER (WHERE resolved_at IS NOT NULL) AS resolved,
-                   EXISTS (
-                       SELECT 1 FROM media_assets WHERE story_id = :id AND media_type = 'photo'
-                   ) AS photos
-            FROM story_reports
-            WHERE story_id = :id
+                   count(*) FILTER (WHERE resolved_at > p.newest) AS resolved_with_photos,
+                   p.newest AS newest_photo
+            FROM (
+                SELECT max(created_at) AS newest
+                FROM media_assets
+                WHERE story_id = :id AND media_type = 'photo'
+            ) p
+            LEFT JOIN story_reports ON story_id = :id
+            GROUP BY p.newest
             """
         ),
         {"id": story_id},
     ).mappings().one()
     if counts["open"] >= moderation.REPORTS_TO_HIDE:
         return True
-    # Con cuenta basta una petición de la familia, o un aviso grave si hay fotos,
-    # que nadie mira antes. Salvo que un moderador ya la haya revisado.
-    enough = reason == "family" or (counts["photos"] and reason in moderation.SERIOUS_WITH_PHOTOS)
-    return enough and user_id is not None and counts["resolved"] == 0
+    if user_id is None:
+        return False
+    # Con cuenta basta una petición de la familia, salvo que un moderador ya la haya revisado.
+    if reason == "family":
+        return counts["resolved"] == 0
+    # O un aviso grave si hay fotos, que nadie mira antes. Lo revisado antes de
+    # la última foto no cuenta: no se vio esa foto.
+    return (
+        reason in moderation.SERIOUS_WITH_PHOTOS
+        and counts["newest_photo"] is not None
+        and counts["resolved_with_photos"] == 0
+    )
 
 
 def _key(settings: Settings, value: str) -> str:

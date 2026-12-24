@@ -1,12 +1,18 @@
 """Las personas que contaron las historias y la búsqueda por palabras."""
 
 import os
+import threading
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from conftest import auth, register, story
+from voces import limits
+from voces.main import app
 
 
 def _create(client: TestClient, token: str, title: str = "La esquina", **changes) -> dict:
@@ -230,12 +236,83 @@ def test_la_busqueda_no_enseña_lo_que_no_esta_publicado(client: TestClient):
     assert [item["title"] for item in mine.json()] == ["Molino visible"]
 
 
-@pytest.mark.parametrize("q", ["la", "de la", "&|!:*'", "()", "\\\\ <->"])
+@pytest.mark.parametrize("q", ["&|!:*'", "()", "\\\\ <->"])
 def test_una_busqueda_sin_palabras_utiles_no_da_nada(client: TestClient, q: str):
     admin = register(client, "admin@example.com")
     _published(client, admin, admin, "La esquina de la plaza")
 
     assert _search(client, q) == []
+
+
+@pytest.mark.parametrize("q", ["la", "de la"])
+def test_una_busqueda_de_palabras_vacias_responde(client: TestClient, q: str):
+    admin = register(client, "admin@example.com")
+    _published(client, admin, admin, "La esquina de la plaza")
+
+    _search(client, q)
+
+
+def _heavy_text(length: int, filler: str = "") -> str:
+    # El índice guarda cada dirección dos veces y cada «㎮» como «rad/s»: ocupa diez veces más.
+    words = (f"{filler}ab{number}.fr/cd{number}" + "㎮" * 150 for number in range(length // 100))
+    return " ".join(words)[:length]
+
+
+def test_un_texto_enorme_y_raro_se_guarda_y_se_puede_seguir_buscando(client: TestClient):
+    admin = register(client, "admin@example.com")
+    _published(client, admin, admin, "El campanario")
+    # En el texto hacen falta palabras normales, o no se admite por ilegible.
+    body = _heavy_text(20000, filler="plaza vecinos fuente " * 9)
+    _published(client, admin, admin, "Texto raro", body=body, transcript=_heavy_text(100000))
+
+    assert _search(client, "campanario") == ["El campanario"]
+
+
+@pytest.mark.parametrize("q", ["1939", "madre", "Øystein", "straße"])
+def test_la_busqueda_separa_signos_y_admite_otras_letras(client: TestClient, q: str):
+    admin = register(client, "admin@example.com")
+    body = "En 1936-1939 el padre/madre de Øystein vivía en la straße del puerto."
+    _published(client, admin, admin, "El puerto", body=body)
+    _published(client, admin, admin, "Otra cosa", body="Nada que ver.")
+
+    assert _search(client, q) == ["El puerto"]
+
+
+def test_la_busqueda_con_tildes_descompuestas_encuentra_las_compuestas(client: TestClient):
+    admin = register(client, "admin@example.com")
+    _published(client, admin, admin, "El río", body=unicodedata.normalize("NFC", "La canción del molino."))
+
+    assert _search(client, unicodedata.normalize("NFD", "canción")) == ["El río"]
+
+
+def test_la_historia_aparece_mientras_se_escribe_la_palabra(client: TestClient):
+    admin = register(client, "admin@example.com")
+    _published(client, admin, admin, "El tren", body="En la estación vendían castañas.")
+
+    word = "estación"
+    for end in range(2, len(word) + 1):
+        assert _search(client, word[:end]) == ["El tren"], word[:end]
+
+
+def test_borrar_la_ultima_de_una_persona_mientras_se_guarda_otra_no_da_500(client: TestClient):
+    register(client, "admin@example.com")
+    for turn in range(15):
+        limits.reset_all()
+        token = register(client, f"ana{turn}@example.com")
+        place = {**story()["place"], "name": f"Sitio {turn}"}
+        first = _create(client, token, place=place)
+        barrier = threading.Barrier(2)
+
+        def call(method: str, url: str, body: dict | None = None) -> int:
+            other = TestClient(app, raise_server_exceptions=False)
+            barrier.wait()
+            return other.request(method, url, json=body, headers=auth(token)).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saved = pool.submit(call, "PUT", f"/api/v1/stories/{uuid4()}", story("Otra", place=place))
+            deleted = pool.submit(call, "DELETE", f"/api/v1/stories/{first['id']}")
+            assert saved.result() in (200, 201), turn
+            assert deleted.result() == 204, turn
 
 
 def test_una_sola_letra_no_se_busca(client: TestClient):

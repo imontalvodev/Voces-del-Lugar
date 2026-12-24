@@ -55,12 +55,26 @@ def upgrade() -> None:
 
         CREATE EXTENSION IF NOT EXISTS unaccent;
 
-        CREATE FUNCTION voces_unaccent(text) RETURNS text
-            LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-            AS $$ SELECT public.unaccent('public.unaccent'::regdictionary, $1) $$;
+        """
+    )
 
+    # Solo quedan palabras y espacios: así se separan fechas como 1936-1939 o
+    # padre/madre, y ningún texto raro supera el límite de 1 MB de un tsvector.
+    # Sin text() de por medio, para que «:alnum:» no se lea como parámetro.
+    op.get_bind().exec_driver_sql(
+        """
+        CREATE FUNCTION voces_words(text) RETURNS text
+            LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+            AS $$ SELECT left(btrim(regexp_replace(
+                public.unaccent('public.unaccent'::regdictionary, normalize($1, NFKC)),
+                '[^[:alnum:]]+', ' ', 'g')), 100000) $$
+        """
+    )
+
+    op.execute(
+        """
         ALTER TABLE stories ADD COLUMN search tsvector GENERATED ALWAYS AS (
-            to_tsvector('spanish'::regconfig, voces_unaccent(
+            to_tsvector('spanish'::regconfig, voces_words(
                 title || ' ' || coalesce(narrator_name, '') || ' '
                 || coalesce(body, '') || ' ' || coalesce(transcript, '')))
         ) STORED;
@@ -73,7 +87,7 @@ def downgrade() -> None:
     op.execute(
         """
         ALTER TABLE stories DROP COLUMN search;
-        DROP FUNCTION voces_unaccent(text);
+        DROP FUNCTION voces_words(text);
         ALTER TABLE stories DROP COLUMN person_id;
         DROP TABLE people;
         """
