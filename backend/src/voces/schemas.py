@@ -79,6 +79,7 @@ class MediaOut(BaseModel):
 
 class StoryOut(BaseModel):
     id: UUID
+    number: int
     title: str
     body: str | None
     transcript: str | None
@@ -92,9 +93,11 @@ class StoryOut(BaseModel):
     original_language: str
     license: str
     status: str
+    review_reason: str | None = None
     created_at: datetime
     published_at: datetime | None
     author_id: UUID
+    author_name: str
     place: PlaceOut
     media: list[MediaOut]
     distance_m: float | None = None

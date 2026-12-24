@@ -2,15 +2,18 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from voces import moderation, notify
 from voces.config import Settings, get_settings
 from voces.db import get_session
 from voces.deps import load_user, optional_user_id, require_user
-from voces.stories import can_read, fetch_story, media_for, to_story
+from voces.push import Sender
+from voces.routers.push import get_sender
+from voces.stories import can_read, fetch_story, media_for, settle_after_audio, to_story
 
 router = APIRouter(tags=["media"])
 
@@ -33,13 +36,17 @@ def upload_audio(
     user: Annotated[dict, Depends(require_user)],
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
+    sender: Annotated[Sender, Depends(get_sender)],
+    background: BackgroundTasks,
 ):
     row = fetch_story(session, story_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
     if row["author_id"] != user["id"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo quien subió la historia puede añadir el audio")
-    if row["status"] not in ("draft", "pending_review"):
+    # Una escrita que se publicó sola puede recibir después su único audio.
+    has_audio = bool(media_for(session, [story_id]).get(story_id))
+    if row["status"] not in ("draft", "pending_review") and (row["status"] != "published" or has_audio):
         raise HTTPException(status.HTTP_409_CONFLICT, "Esta historia ya no admite audio")
     content_type = (file.content_type or "").split(";")[0].strip().lower()
     if content_type not in AUDIO_TYPES:
@@ -66,7 +73,14 @@ def upload_audio(
         {"id": media_id, "story_id": story_id, "storage_key": storage_key},
     )
     session.commit()
-    return to_story(fetch_story(session, story_id), media_for(session, [story_id]).get(story_id, []))
+    settle_after_audio(session, story_id, settings)
+    after = fetch_story(session, story_id)
+    if row["review_reason"] == moderation.AWAITING_MEDIA:
+        if after["status"] == "published":
+            background.add_task(notify.published, sender, story_id, by_moderator=False)
+        else:
+            background.add_task(notify.needs_review, sender, story_id)
+    return to_story(after, media_for(session, [story_id]).get(story_id, []))
 
 
 @router.get("/media/{media_id}")
