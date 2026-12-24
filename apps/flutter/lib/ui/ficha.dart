@@ -100,7 +100,7 @@ class FichaHistoria extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         if (!compacta || conSitio) Text(_sitio, style: apoyo.copyWith(fontWeight: FontWeight.w700)),
-        Text([?epoca, contadaPor].join('. '), style: apoyo),
+        Text([?epoca, contadaPor[0].toUpperCase() + contadaPor.substring(1)].join('. '), style: apoyo),
         const SizedBox(height: 2),
         Row(
           children: [

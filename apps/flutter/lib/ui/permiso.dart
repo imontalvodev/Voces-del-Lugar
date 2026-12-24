@@ -38,7 +38,7 @@ class _Explicacion extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.superficie,
         border: Border(top: BorderSide(color: c.filete)),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       ),
       child: SafeArea(
         top: false,
@@ -53,16 +53,9 @@ class _Explicacion extends StatelessWidget {
                 child: Container(
                   width: 64,
                   height: 64,
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: c.acento, width: 2),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Container(
-                    decoration: BoxDecoration(border: Border.all(color: c.acento)),
-                    alignment: Alignment.center,
-                    child: Icon(icono, size: 30, color: c.acento),
-                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: c.acentoVelo, borderRadius: BorderRadius.circular(16)),
+                  child: Icon(icono, size: 30, color: c.acento),
                 ),
               ),
               const SizedBox(height: 14),
