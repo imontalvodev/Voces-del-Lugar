@@ -147,8 +147,8 @@ String _estilo({
   final mayores = via(
     'avenidas',
     grandes,
-    5,
-    [5, .5, 9, 1.5, 12, 4, 15, 12, 16, 18, 18, 44, 20, 130],
+    7,
+    [7, .3, 9, 1, 12, 4, 15, 12, 16, 18, 18, 44, 20, 130],
     avenida,
     bordeAvenida,
   );

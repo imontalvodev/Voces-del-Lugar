@@ -508,7 +508,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
       contenido = _sitio(context, lugar, amplio: false);
       maximo = 0.85;
     } else if (_lista) {
-      contenido = _listado(context, amplio: false);
+      contenido = _listado(context);
       maximo = 0.7;
     } else if (_pin != null) {
       contenido = _SitioNuevo(onContar: _contarAqui, onCancelar: _cancelarPin);
@@ -592,6 +592,8 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   List<Widget> _amplio(BuildContext context) {
     final c = VdlColors.of(context);
     final lugar = _lugar;
+    final enLista = lugar == null && _pin == null;
+    final historias = enLista ? _enLaLista : const <StoryPin>[];
     return [
       Positioned(
         right: 16,
@@ -621,20 +623,54 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
             borderRadius: BorderRadius.circular(22),
             boxShadow: [sombraPlaca(c, 3)],
           ),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buscador(),
-              const SizedBox(height: 12),
-              _filtros(context, enFila: false),
-              ..._avisos(context),
-              const SizedBox(height: 16),
-              if (lugar != null)
-                _sitio(context, lugar, amplio: true)
-              else if (_pin != null)
-                _SitioNuevo(onContar: _contarAqui, onCancelar: _cancelarPin)
-              else
-                _listado(context, amplio: true),
+              Expanded(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.all(16),
+                      sliver: SliverMainAxisGroup(
+                        slivers: [
+                          SliverList.list(
+                            children: [
+                              _buscador(),
+                              const SizedBox(height: 12),
+                              _filtros(context, enFila: false),
+                              ..._avisos(context),
+                              const SizedBox(height: 16),
+                              if (lugar != null)
+                                _sitio(context, lugar, amplio: true)
+                              else if (_pin != null)
+                                _SitioNuevo(onContar: _contarAqui, onCancelar: _cancelarPin)
+                              else
+                                _cabeceraLista(context, amplio: true),
+                            ],
+                          ),
+                          if (enLista)
+                            SliverList.builder(
+                              itemCount: historias.length,
+                              itemBuilder: (_, i) => _fila(historias[i], conSitio: true),
+                            ),
+                          if (enLista && historias.isEmpty && !_cargando)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  'Toca el mapa en el sitio donde pasó algo para contarlo.',
+                                  style: Theme.of(context).textTheme.bodyMedium!
+                                      .copyWith(fontSize: 17, color: c.piedra),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (enLista) Padding(padding: const EdgeInsets.all(16), child: _contar(expandir: true)),
             ],
           ),
         ),
@@ -656,63 +692,50 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     return n == 0 ? 'Aquí todavía no hay historias' : '${recuentoHistorias(n)} en esta zona';
   }
 
-  List<Widget> _fichas(List<StoryPin> historias) => [
-    for (final h in historias)
-      Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: FichaHistoria.de(h, compacta: true, onTap: () => openStory(context, h)),
-      ),
-  ];
+  Widget _fila(StoryPin h, {bool conSitio = false}) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: FichaHistoria.de(h, compacta: true, conSitio: conSitio, onTap: () => openStory(context, h)),
+  );
 
-  Widget _listado(BuildContext context, {required bool amplio}) {
-    final c = VdlColors.of(context);
-    final letra = Theme.of(context).textTheme;
-    final lugares = _lugares;
+  /// Lo que enseña la lista: lo de la zona o, si se tocó un grupo que no se
+  /// puede separar, solo lo suyo.
+  List<StoryPin> get _enLaLista {
     final grupo = _grupo;
-    final historias = grupo == null
-        ? _filtradas
-        : [
-            for (final l in lugares)
-              if (grupo.contains(l.id)) ...l.historias,
-          ];
-    final cabecera = Row(
-      children: [
-        Expanded(
-          child: Semantics(header: true, child: Text(_titular(), style: letra.titleMedium)),
-        ),
-        if (!amplio || grupo != null) ...[
-          const SizedBox(width: 8),
-          _Redondo(etiqueta: 'Cerrar la lista', icono: LucideIcons.chevronDown, onPressed: _cerrarLista),
-        ],
+    if (grupo == null) return _filtradas;
+    return [
+      for (final l in _lugares)
+        if (grupo.contains(l.id)) ...l.historias,
+    ];
+  }
+
+  Widget _cabeceraLista(BuildContext context, {required bool amplio}) => Row(
+    children: [
+      Expanded(
+        child: Semantics(header: true, child: Text(_titular(), style: Theme.of(context).textTheme.titleMedium)),
+      ),
+      if (!amplio || _grupo != null) ...[
+        const SizedBox(width: 8),
+        _Redondo(etiqueta: 'Cerrar la lista', icono: LucideIcons.chevronDown, onPressed: _cerrarLista),
       ],
-    );
+    ],
+  );
+
+  Widget _listado(BuildContext context) {
+    final historias = _enLaLista;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        cabecera,
+        _cabeceraLista(context, amplio: false),
         const SizedBox(height: 4),
-        if (!amplio)
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 8, top: 4),
-              children: _fichas(historias),
-            ),
-          )
-        else ...[
-          ..._fichas(historias),
-          if (historias.isEmpty && !_cargando)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                'Toca el mapa en el sitio donde pasó algo para contarlo.',
-                style: letra.bodyMedium!.copyWith(fontSize: 17, color: c.piedra),
-              ),
-            ),
-          const SizedBox(height: 16),
-          Align(alignment: Alignment.centerLeft, child: _contar()),
-        ],
+        Flexible(
+          child: ListView.builder(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 8, top: 4),
+            itemCount: historias.length,
+            itemBuilder: (_, i) => _fila(historias[i], conSitio: true),
+          ),
+        ),
       ],
     );
   }
@@ -723,7 +746,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     final fichas = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      children: _fichas(lugar.historias),
+      children: [for (final h in lugar.historias) _fila(h)],
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -767,7 +790,12 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _contar() => BotonPlaca(etiqueta: 'Contar algo de aquí', icono: LucideIcons.plus, onPressed: _contarCentro);
+  Widget _contar({bool expandir = false}) => BotonPlaca(
+    etiqueta: 'Contar algo de aquí',
+    icono: LucideIcons.plus,
+    expandir: expandir,
+    onPressed: _contarCentro,
+  );
 
   Widget _irADondeEstoy() => _Redondo(
     etiqueta: 'Ir a donde estoy',

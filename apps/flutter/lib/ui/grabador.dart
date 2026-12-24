@@ -415,12 +415,7 @@ class GrabadorVista extends StatelessWidget {
       label: 'Grabador',
       child: Container(
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: c.superficie,
-          border: Border.all(color: c.borde, width: 1.5),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [BoxShadow(color: c.sombra, offset: const Offset(0, 2), blurRadius: 8)],
-        ),
+        decoration: BoxDecoration(color: c.ficha, borderRadius: BorderRadius.circular(20)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -435,7 +430,7 @@ class GrabadorVista extends StatelessWidget {
                           Container(
                             width: 14,
                             height: 14,
-                            decoration: BoxDecoration(color: c.peligro, shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: c.acento, shape: BoxShape.circle),
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -453,7 +448,7 @@ class GrabadorVista extends StatelessWidget {
                             style: letra.bodyMedium!.copyWith(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
-                              color: grabando ? c.peligro : c.tinta,
+                              color: grabando ? c.acento : c.tinta,
                             ),
                           ),
                         ),
@@ -482,10 +477,7 @@ class GrabadorVista extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.only(top: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: c.ficha,
-                  border: Border(left: BorderSide(color: c.ocre, width: 6)),
-                ),
+                decoration: BoxDecoration(color: c.superficie, borderRadius: BorderRadius.circular(12)),
                 child: Semantics(
                   liveRegion: true,
                   child: Text(motivoPausa!, style: letra.bodySmall!.copyWith(fontWeight: FontWeight.w700)),
@@ -496,7 +488,14 @@ class GrabadorVista extends StatelessWidget {
               Text(
                 tiempo,
                 textAlign: TextAlign.center,
-                style: registro.copyWith(fontSize: 52, height: 1.05, letterSpacing: -1, color: c.tinta),
+                style: registro.copyWith(
+                  fontSize: 56,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  height: 1.05,
+                  letterSpacing: -1,
+                  color: c.tinta,
+                ),
               ),
               const SizedBox(height: 6),
               ExcludeSemantics(
@@ -599,11 +598,7 @@ class GrabadorVista extends StatelessWidget {
       liveRegion: true,
       child: Container(
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: c.superficie,
-          border: Border.all(color: c.peligro, width: 2),
-          borderRadius: BorderRadius.circular(14),
-        ),
+        decoration: BoxDecoration(color: c.ficha, borderRadius: BorderRadius.circular(20)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

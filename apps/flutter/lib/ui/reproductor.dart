@@ -214,10 +214,26 @@ class ReproductorVista extends StatelessWidget {
     final fraccion = duracion.inMilliseconds == 0
         ? 0.0
         : (posicion.inMilliseconds / duracion.inMilliseconds).clamp(0.0, 1.0);
-    Widget salto(String etiqueta, IconData icono, int segundos) => BotonCuadrado(
-      etiqueta: etiqueta,
-      onPressed: () => onIr(posicion + Duration(seconds: segundos)),
-      child: Row(
+    Widget pastilla(String etiqueta, VoidCallback? onPressed, Widget child) => Tooltip(
+      message: etiqueta,
+      excludeFromSemantics: true,
+      child: PlacaPulsable(
+        onPressed: onPressed,
+        etiqueta: etiqueta,
+        radio: 24,
+        color: c.filete,
+        minimo: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: IconTheme.merge(
+          data: IconThemeData(color: c.tinta),
+          child: child,
+        ),
+      ),
+    );
+    Widget salto(String etiqueta, IconData icono, int segundos) => pastilla(
+      etiqueta,
+      () => onIr(posicion + Duration(seconds: segundos)),
+      Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icono, size: 20),
@@ -239,11 +255,7 @@ class ReproductorVista extends StatelessWidget {
       label: 'Reproductor: $titulo',
       child: Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: c.ficha,
-          border: Border.all(color: c.borde, width: 1.5),
-          borderRadius: BorderRadius.circular(14),
-        ),
+        decoration: BoxDecoration(color: c.ficha, borderRadius: BorderRadius.circular(18)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -253,9 +265,8 @@ class ReproductorVista extends StatelessWidget {
                   onPressed: onAlternar,
                   etiqueta: sonando ? 'Pausar' : 'Escuchar',
                   color: c.acento,
-                  borde: c.acento,
-                  sombra: BoxShadow(color: c.sombraBoton, offset: const Offset(0, 2), blurRadius: 8),
-                  minimo: const Size(64, 64),
+                  radio: 36,
+                  minimo: const Size(72, 72),
                   child: Icon(
                     cargando ? LucideIcons.hourglass : (sonando ? LucideIcons.pause : LucideIcons.play),
                     size: 30,
@@ -293,20 +304,18 @@ class ReproductorVista extends StatelessWidget {
               children: [
                 Text(
                   '${_tiempo(posicion)} / ${duracion == Duration.zero ? '--:--' : _tiempo(duracion)}',
-                  style: registro.copyWith(color: c.tinta),
+                  style: registro.copyWith(color: c.tinta, fontWeight: FontWeight.w600),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
                     salto('Atrás 10 segundos', LucideIcons.rotateCcw, -10),
-                    const SizedBox(width: 6),
                     salto('Adelante 10 segundos', LucideIcons.rotateCw, 10),
-                    const SizedBox(width: 6),
-                    BotonCuadrado(
-                      etiqueta: 'Velocidad ${etiquetaVelocidad(velocidad)}',
-                      lado: 48,
-                      onPressed: onVelocidad,
-                      child: ConstrainedBox(
+                    pastilla(
+                      'Velocidad ${etiquetaVelocidad(velocidad)}',
+                      onVelocidad,
+                      ConstrainedBox(
                         constraints: const BoxConstraints(minWidth: 46),
                         child: Text(
                           etiquetaVelocidad(velocidad),
@@ -370,15 +379,11 @@ class _Barra extends StatelessWidget {
                     decoration: BoxDecoration(color: c.acento, borderRadius: BorderRadius.circular(16)),
                   ),
                   Positioned(
-                    left: ancho * fraccion - 11,
+                    left: ancho * fraccion - 10,
                     child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: c.superficie,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: c.acento, width: 3),
-                      ),
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(color: c.acento, shape: BoxShape.circle),
                     ),
                   ),
                 ],

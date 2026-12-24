@@ -71,12 +71,12 @@ class VdlColors extends ThemeExtension<VdlColors> {
   );
   static const oscuro = VdlColors(
     fondo: Color(0xFF11171D),
-    superficie: Color(0xFF1B232C),
-    ficha: Color(0xFF222C36),
+    superficie: Color(0xFF263240),
+    ficha: Color(0xFF2E3B4A),
     tinta: Color(0xFFF1F4F7),
     piedra: Color(0xFFB7C1CB),
-    filete: Color(0xFF35424F),
-    borde: Color(0xFF8795A3),
+    filete: Color(0xFF40505F),
+    borde: Color(0xFF93A1AF),
     acento: Color(0xFFFF8FB0),
     acentoHondo: Color(0xFFFFC2D4),
     acentoVelo: Color(0xFF3B1F2B),

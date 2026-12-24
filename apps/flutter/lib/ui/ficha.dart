@@ -24,6 +24,7 @@ class FichaHistoria extends StatelessWidget {
     this.duracionAudio,
     this.sello,
     this.compacta = false,
+    this.conSitio = false,
     this.extra,
   });
 
@@ -35,6 +36,7 @@ class FichaHistoria extends StatelessWidget {
     required VoidCallback? onTap,
     EstadoSello? sello,
     bool compacta = false,
+    bool conSitio = false,
     Widget? extra,
   }) {
     return FichaHistoria(
@@ -47,6 +49,7 @@ class FichaHistoria extends StatelessWidget {
       duracionAudio: h.hasAudio ? (duracionCorta(h.segundosAudio) ?? '') : null,
       sello: sello,
       compacta: compacta,
+      conSitio: conSitio,
       extra: extra,
       onTap: onTap,
     );
@@ -65,6 +68,9 @@ class FichaHistoria extends StatelessWidget {
   final String? duracionAudio;
   final EstadoSello? sello;
   final bool compacta;
+
+  /// En una lista de varios sitios, la fila también dice cuál.
+  final bool conSitio;
   final Widget? extra;
   final VoidCallback? onTap;
 
@@ -94,7 +100,7 @@ class FichaHistoria extends StatelessWidget {
           style: texto.titleMedium!.copyWith(fontSize: 20, fontWeight: FontWeight.w700, color: c.tinta),
         ),
         const SizedBox(height: 4),
-        if (!compacta) Text(_sitio, style: apoyo.copyWith(fontWeight: FontWeight.w700)),
+        if (!compacta || conSitio) Text(_sitio, style: apoyo.copyWith(fontWeight: FontWeight.w700)),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

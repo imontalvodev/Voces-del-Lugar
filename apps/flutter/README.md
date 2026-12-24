@@ -1,6 +1,6 @@
 # App
 
-Flutter 3, un solo código para Android, iOS y web (Android e iOS primero). El mapa usa `flutter_map` y teselas de OpenStreetMap.
+Flutter 3, un solo código para Android, iOS y web (Android e iOS primero). El mapa es la portada: `flutter_map` con MapLibre y datos de OpenFreeMap ([ADR-007](../../docs/ADR-007-el-mapa-es-la-app.md)).
 
 ```bash
 flutter run -d emulator-5554 --dart-define=API_BASE=http://10.0.2.2:8001   # Android
