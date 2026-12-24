@@ -152,13 +152,24 @@ def delete_account(session: Session, user_id: UUID, keep_stories: bool) -> list[
                 SET author_id = :sentinel,
                     -- En una historia propia, quien la cuenta es quien se va.
                     narrator_name = CASE WHEN consent_by = 'self' THEN NULL ELSE narrator_name END,
-                    narrator_relation = CASE WHEN consent_by = 'self' THEN NULL ELSE narrator_relation END
+                    narrator_relation = CASE WHEN consent_by = 'self' THEN NULL ELSE narrator_relation END,
+                    person_id = CASE WHEN consent_by = 'self' THEN NULL ELSE person_id END
                 WHERE id = ANY(CAST(:ids AS uuid[]))
                 """
             ),
             {"sentinel": _sentinel_id(session), "ids": kept},
         )
     session.execute(text("DELETE FROM stories WHERE id = ANY(CAST(:ids AS uuid[]))"), {"ids": doomed})
+    session.execute(
+        text(
+            """
+            DELETE FROM people p
+            WHERE p.created_by = :user_id
+              AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.person_id = p.id)
+            """
+        ),
+        values,
+    )
     # Primero se bloquean: la consulta siguiente ya ve las historias que hayan entrado entretanto.
     places = list(
         session.execute(

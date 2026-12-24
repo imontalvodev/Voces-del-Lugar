@@ -22,6 +22,7 @@ HELD = (UNPUBLISHED, REPORTED, WITHDRAWN)
 
 # Denuncias de orígenes distintos que ocultan una historia.
 REPORTS_TO_HIDE = 3
+SERIOUS_WITH_PHOTOS = ("offensive", "personal_data")
 
 # Una cuenta es nueva durante estos días y puede guardar menos historias al día.
 NEW_ACCOUNT_DAYS = 7

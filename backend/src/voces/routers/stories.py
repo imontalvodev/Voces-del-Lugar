@@ -25,6 +25,7 @@ from voces.stories import (
     fetch_mine,
     fetch_nearby,
     fetch_review,
+    fetch_search,
     fetch_story,
     restore_story,
     save_story,
@@ -37,6 +38,19 @@ from voces.stories import (
 
 router = APIRouter(prefix="/stories", tags=["stories"])
 report_limiter = RateLimiter(10, 3600)
+search_limiter = RateLimiter(120, 60)
+
+
+@router.get("/search", response_model=list[StoryOut])
+def search_stories(
+    q: str,
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+) -> list[StoryOut]:
+    search_limiter.check(client_ip(request))
+    if not 2 <= len(q.strip()) <= 80:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Escribe entre 2 y 80 caracteres")
+    return stories_out(session, fetch_search(session, q.strip()))
 
 
 @router.get("/map", response_model=list[StoryOut])

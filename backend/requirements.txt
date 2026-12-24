@@ -63,6 +63,7 @@ opentelemetry-api==1.46.2
     # via fastapi
 packaging==26.4
     # via geoalchemy2
+pillow==13.0.0
 psycopg==3.3.11
     # via -r requirements.in
 psycopg-binary==3.3.11

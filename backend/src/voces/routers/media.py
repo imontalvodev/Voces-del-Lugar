@@ -5,12 +5,13 @@ from time import time
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from voces import audio, moderation, notify
+from voces import audio, moderation, notify, photo
 from voces.config import Settings, get_settings
 from voces.db import get_session
 from voces.deps import optional_user, require_user
@@ -22,7 +23,9 @@ router = APIRouter(tags=["media"])
 
 CHUNK_BYTES = 1024 * 1024
 STALE_UPLOAD_SECONDS = 60 * 60
+MAX_PHOTOS = 6
 MEDIA_TYPES = {
+    ".jpg": "image/jpeg",
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
     ".mp4": "audio/mp4",
@@ -61,22 +64,7 @@ def upload_audio(
         session.execute(text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]})
         session.execute(text("SELECT 1 FROM stories WHERE id = :id FOR UPDATE"), {"id": story_id})
         before = _check_admits_audio(session, story_id, user["id"])
-        used = session.execute(
-            text(
-                """
-                SELECT COALESCE(SUM(m.size_bytes), 0)
-                FROM media_assets m
-                JOIN stories s ON s.id = m.story_id
-                WHERE s.author_id = :author_id
-                  AND NOT (m.story_id = :story_id AND m.media_type = 'audio')
-                """
-            ),
-            {"author_id": user["id"], "story_id": story_id},
-        ).scalar_one()
-        if used + size > settings.max_user_bytes:
-            raise HTTPException(
-                status.HTTP_413_CONTENT_TOO_LARGE, "Has llegado al espacio máximo de tu cuenta"
-            )
+        _check_room(session, settings, user["id"], size, replaced_audio_of=story_id)
 
         replaced = session.execute(
             text(
@@ -136,6 +124,103 @@ def upload_audio(
     return to_story(after, media_for(session, [story_id]).get(story_id, []))
 
 
+@router.put("/stories/{story_id}/photos/{photo_id}", status_code=status.HTTP_201_CREATED)
+def upload_photo(
+    story_id: UUID,
+    photo_id: UUID,
+    file: UploadFile,
+    response: Response,
+    user: Annotated[dict, Depends(require_user)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    # Se comprueba antes de copiar nada y otra vez con la historia bloqueada.
+    row, repeated = _check_admits_photo(session, story_id, photo_id, user["id"])
+    if repeated:
+        response.status_code = status.HTTP_200_OK
+        return to_story(row, media_for(session, [story_id]).get(story_id, []))
+    temporary = _save_upload(
+        file, settings, too_large="La foto pasa de 25 MB", empty="La foto está vacía"
+    )
+    processed = temporary.with_name(f"{temporary.name}.jpg")
+    destination = None
+    stored = False
+    try:
+        if photo.make(temporary, processed) is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Ese archivo no es una foto que se pueda ver"
+            )
+        processed.chmod(0o644)
+        size = processed.stat().st_size
+
+        session.execute(text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]})
+        session.execute(text("SELECT 1 FROM stories WHERE id = :id FOR UPDATE"), {"id": story_id})
+        row, repeated = _check_admits_photo(session, story_id, photo_id, user["id"])
+        if repeated:
+            response.status_code = status.HTTP_200_OK
+            return to_story(row, media_for(session, [story_id]).get(story_id, []))
+        _check_room(session, settings, user["id"], size)
+
+        storage_key = f"{story_id}/{photo_id}.jpg"
+        destination = Path(settings.media_root) / storage_key
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        processed.replace(destination)
+        try:
+            session.execute(
+                text(
+                    """
+                    INSERT INTO media_assets
+                        (id, story_id, media_type, storage_key, size_bytes, processing_status)
+                    VALUES (:id, :story_id, 'photo', :storage_key, :size, 'done')
+                    """
+                ),
+                {"id": photo_id, "story_id": story_id, "storage_key": storage_key, "size": size},
+            )
+        except IntegrityError:
+            # Otra cuenta ha usado el mismo identificador a la vez.
+            raise HTTPException(status.HTTP_409_CONFLICT, "Esa foto ya está en otra historia")
+        session.commit()
+        stored = True
+    finally:
+        temporary.unlink(missing_ok=True)
+        processed.unlink(missing_ok=True)
+        if not stored and destination is not None:
+            destination.unlink(missing_ok=True)
+
+    after = fetch_story(session, story_id)
+    if after is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    return to_story(after, media_for(session, [story_id]).get(story_id, []))
+
+
+@router.delete("/media/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_photo(
+    media_id: UUID,
+    user: Annotated[dict, Depends(require_user)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    missing = HTTPException(status.HTTP_404_NOT_FOUND, "No está ese archivo")
+    story_id = session.execute(
+        text("SELECT story_id FROM media_assets WHERE id = :id AND media_type = 'photo'"),
+        {"id": media_id},
+    ).scalar_one_or_none()
+    story = None if story_id is None else fetch_story(session, story_id)
+    if story is None or (story["author_id"] != user["id"] and user["role"] != "admin"):
+        raise missing
+    session.execute(text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": story["author_id"]})
+    session.execute(text("SELECT 1 FROM stories WHERE id = :id FOR UPDATE"), {"id": story_id})
+    storage_key = session.execute(
+        text("DELETE FROM media_assets WHERE id = :id AND media_type = 'photo' RETURNING storage_key"),
+        {"id": media_id},
+    ).scalar_one_or_none()
+    if storage_key is None:
+        raise missing
+    session.commit()
+    with suppress(OSError):
+        (Path(settings.media_root) / storage_key).unlink(missing_ok=True)
+
+
 @router.get("/media/{media_id}")
 def download(
     media_id: UUID,
@@ -146,7 +231,7 @@ def download(
     asset = session.execute(
         text(
             """
-            SELECT id, story_id, storage_key
+            SELECT id, story_id, media_type, storage_key
             FROM media_assets WHERE id = :id
             """
         ),
@@ -162,10 +247,13 @@ def download(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "El archivo no está en el disco")
     # La descarga puede durar mucho: la conexión a la base se suelta antes de empezar.
     session.close()
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if asset["media_type"] == "photo":
+        headers["Cache-Control"] = "private, max-age=3600"
     return FileResponse(
         path,
         media_type=MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
-        headers={"X-Content-Type-Options": "nosniff"},
+        headers=headers,
     )
 
 
@@ -176,10 +264,64 @@ def _check_admits_audio(session: Session, story_id: UUID, user_id: UUID) -> dict
     if row["author_id"] != user_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo quien subió la historia puede añadir el audio")
     # Una escrita que se publicó sola puede recibir después su único audio.
-    has_audio = bool(media_for(session, [story_id]).get(story_id))
+    has_audio = any(
+        item["media_type"] == "audio" for item in media_for(session, [story_id]).get(story_id, [])
+    )
     if row["status"] not in ("draft", "pending_review") and (row["status"] != "published" or has_audio):
         raise HTTPException(status.HTTP_409_CONFLICT, "Esta historia ya no admite audio")
     return row
+
+
+def _check_admits_photo(
+    session: Session, story_id: UUID, photo_id: UUID, user_id: UUID
+) -> tuple[dict, bool]:
+    """La historia, y si esa foto ya estaba en ella."""
+    row = fetch_story(session, story_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    if row["author_id"] != user_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo quien subió la historia puede añadir fotos")
+    existing = session.execute(
+        text("SELECT story_id, media_type FROM media_assets WHERE id = :id"), {"id": photo_id}
+    ).mappings().first()
+    if existing is not None:
+        if existing["story_id"] == story_id and existing["media_type"] == "photo":
+            return row, True
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esa foto ya está en otra historia")
+    if row["status"] not in ("draft", "pending_review", "published"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta historia ya no admite fotos")
+    photos = sum(
+        item["media_type"] == "photo" for item in media_for(session, [story_id]).get(story_id, [])
+    )
+    if photos >= MAX_PHOTOS:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Una historia admite {MAX_PHOTOS} fotos")
+    return row, False
+
+
+def _check_room(
+    session: Session,
+    settings: Settings,
+    author_id: UUID,
+    size: int,
+    replaced_audio_of: UUID | None = None,
+) -> None:
+    """Tope de la cuenta; el audio que se va a reemplazar no cuenta."""
+    used = session.execute(
+        text(
+            """
+            SELECT COALESCE(SUM(m.size_bytes), 0)
+            FROM media_assets m
+            JOIN stories s ON s.id = m.story_id
+            WHERE s.author_id = :author_id
+              AND NOT (m.media_type = 'audio' AND m.story_id IS NOT DISTINCT FROM :story_id)
+            """
+        ),
+        {"author_id": author_id, "story_id": replaced_audio_of},
+    ).scalar_one()
+    if used + size > settings.max_user_bytes:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, "Has llegado al espacio máximo de tu cuenta"
+        )
 
 
 def _remove_stale_uploads(root: Path) -> None:
@@ -191,7 +333,12 @@ def _remove_stale_uploads(root: Path) -> None:
                 leftover.unlink()
 
 
-def _save_upload(file: UploadFile, settings: Settings) -> Path:
+def _save_upload(
+    file: UploadFile,
+    settings: Settings,
+    too_large: str = "El audio pasa de 25 MB",
+    empty: str = "El audio está vacío",
+) -> Path:
     """Copia la subida por trozos a un temporal dentro de media_root."""
     root = Path(settings.media_root)
     root.mkdir(parents=True, exist_ok=True)
@@ -205,10 +352,10 @@ def _save_upload(file: UploadFile, settings: Settings) -> Path:
             while chunk := file.file.read(CHUNK_BYTES):
                 size += len(chunk)
                 if size > settings.max_audio_bytes:
-                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "El audio pasa de 25 MB")
+                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, too_large)
                 target.write(chunk)
         if size == 0:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "El audio está vacío")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, empty)
         # mkstemp lo deja solo para su dueño.
         temporary.chmod(0o644)
         complete = True

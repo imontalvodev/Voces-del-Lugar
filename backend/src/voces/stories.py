@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
@@ -15,7 +17,7 @@ STORY_COLUMNS = """
     s.id, s.number, s.title, s.body, s.transcript, s.narrator_name, s.narrator_relation,
     s.narrator_consent, s.narrator_deceased, s.consent_recorded_at,
     s.category, s.decade_approx, s.original_language, s.license, s.status, s.review_reason,
-    s.created_at, s.published_at, s.author_id, u.display_name AS author_name,
+    s.created_at, s.published_at, s.author_id, u.display_name AS author_name, s.person_id,
     p.id AS place_id, p.name AS place_name, p.place_type, p.description AS place_description,
     ST_Y(p.location::geometry) AS latitude,
     ST_X(p.location::geometry) AS longitude,
@@ -57,6 +59,8 @@ def put_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryI
 
 def save_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryIn, settings: Settings) -> bool:
     """Como put_story, pero dice si la historia es nueva o ha cambiado de estado."""
+    from voces import people
+
     validate_story(payload)
     # La cuenta se bloquea antes de contar, para que dos envíos a la vez no se salten el tope.
     _lock_account(session, author_id)
@@ -67,6 +71,7 @@ def save_story(session: Session, story_id: UUID, author_id: UUID, payload: Story
         if limit_reached is None:
             CREATIONS.check(str(author_id))
             if _insert_story(session, story_id, author_id, payload):
+                people.link_person(session, story_id)
                 settle(session, story_id, settings)
                 session.commit()
                 return True
@@ -87,6 +92,7 @@ def save_story(session: Session, story_id: UUID, author_id: UUID, payload: Story
         session.commit()
         return False
     _replace_story(session, story_id, author_id, payload)
+    people.link_person(session, story_id)
     settle(session, story_id, settings)
     changed = _lock_story(session, story_id)["status"] != current["status"]
     session.commit()
@@ -108,7 +114,10 @@ def _reject_deleted(session: Session, story_id: UUID) -> None:
 
 def _lock_story(session: Session, story_id: UUID) -> dict | None:
     row = session.execute(
-        text("SELECT author_id, status, review_reason, place_id FROM stories WHERE id = :id FOR UPDATE"),
+        text(
+            "SELECT author_id, status, review_reason, place_id, person_id "
+            "FROM stories WHERE id = :id FOR UPDATE"
+        ),
         {"id": story_id},
     ).mappings().first()
     return dict(row) if row else None
@@ -442,6 +451,34 @@ def fetch_nearby(session: Session, lat: float, lng: float, radius_m: float) -> l
     return [dict(row) for row in rows]
 
 
+def fetch_search(session: Session, q: str, limit: int = 8) -> list[dict]:
+    plain = "".join(c for c in unicodedata.normalize("NFKD", q) if not unicodedata.combining(c)).lower()
+    words = [word.replace("_", "") for word in re.findall(r"\w+", plain)]
+    words = [word for word in words if word][:8]
+    if not words:
+        return []
+    rows = session.execute(
+        text(
+            f"""
+            SELECT {STORY_COLUMNS}
+            FROM stories s
+            JOIN places p ON p.id = s.place_id
+            JOIN users u ON u.id = s.author_id
+            WHERE s.status = 'published'
+              AND numnode(to_tsquery('spanish', :query)) > 0
+              AND (s.search || to_tsvector('spanish', voces_unaccent(p.name))) @@ to_tsquery('spanish', :query)
+            ORDER BY ts_rank(
+                       s.search || to_tsvector('spanish', voces_unaccent(p.name)),
+                       to_tsquery('spanish', :query)
+                     ) DESC, s.published_at DESC
+            LIMIT :limit
+            """
+        ),
+        {"query": " & ".join(f"{word}:*" for word in words), "limit": limit},
+    ).mappings()
+    return [dict(row) for row in rows]
+
+
 def fetch_mine(session: Session, author_id: UUID) -> list[dict]:
     rows = session.execute(
         text(
@@ -463,6 +500,9 @@ def fetch_mine(session: Session, author_id: UUID) -> list[dict]:
 def update_story(
     session: Session, story_id: UUID, author_id: UUID, patch: StoryPatch, settings: Settings
 ) -> None:
+    from voces import people
+
+    _lock_account(session, author_id)
     _lock_story(session, story_id)
     row = fetch_story(session, story_id)
     if row is None:
@@ -489,6 +529,7 @@ def update_story(
         text(f"UPDATE stories SET {assignments} WHERE id = :id"),
         {**changes, "id": story_id},
     )
+    people.link_person(session, story_id)
     settle(session, story_id, settings)
     session.commit()
 
@@ -525,6 +566,8 @@ def restore_story(session: Session, story_id: UUID, author_id: UUID, settings: S
 
 def delete_story(session: Session, story_id: UUID, user: dict) -> list[str]:
     """Borra la historia y devuelve las claves de sus ficheros."""
+    from voces import people
+
     current = _lock_story(session, story_id)
     if current is None or (current["author_id"] != user["id"] and user["role"] != "admin"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
@@ -535,6 +578,8 @@ def delete_story(session: Session, story_id: UUID, user: dict) -> list[str]:
     session.execute(
         text("INSERT INTO deleted_stories (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": story_id}
     )
+    if current["person_id"] is not None:
+        people.drop_orphans(session, [current["person_id"]])
     values = {"id": current["place_id"]}
     # Primero se bloquea: así el borrado ve las historias que otra petición acabe de guardar en él.
     session.execute(text("SELECT 1 FROM places WHERE id = :id FOR UPDATE"), values)
@@ -613,6 +658,7 @@ def to_story(row: dict, media: list[dict]) -> StoryOut:
         published_at=row["published_at"],
         author_id=row["author_id"],
         author_name=row["author_name"],
+        person_id=row["person_id"],
         place={
             "id": row["place_id"],
             "name": row["place_name"],

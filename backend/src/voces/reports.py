@@ -106,7 +106,10 @@ def _must_hide(session: Session, story_id: UUID, user_id: UUID | None, reason: s
         text(
             """
             SELECT count(DISTINCT ip_key) FILTER (WHERE resolved_at IS NULL) AS open,
-                   count(*) FILTER (WHERE resolved_at IS NOT NULL) AS resolved
+                   count(*) FILTER (WHERE resolved_at IS NOT NULL) AS resolved,
+                   EXISTS (
+                       SELECT 1 FROM media_assets WHERE story_id = :id AND media_type = 'photo'
+                   ) AS photos
             FROM story_reports
             WHERE story_id = :id
             """
@@ -115,8 +118,10 @@ def _must_hide(session: Session, story_id: UUID, user_id: UUID | None, reason: s
     ).mappings().one()
     if counts["open"] >= moderation.REPORTS_TO_HIDE:
         return True
-    # Una familia con cuenta basta, salvo que un moderador ya la haya revisado.
-    return reason == "family" and user_id is not None and counts["resolved"] == 0
+    # Con cuenta basta una petición de la familia, o un aviso grave si hay fotos,
+    # que nadie mira antes. Salvo que un moderador ya la haya revisado.
+    enough = reason == "family" or (counts["photos"] and reason in moderation.SERIOUS_WITH_PHOTOS)
+    return enough and user_id is not None and counts["resolved"] == 0
 
 
 def _key(settings: Settings, value: str) -> str:

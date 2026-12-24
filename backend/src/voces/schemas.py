@@ -134,6 +134,23 @@ class StoryOut(BaseModel):
     distance_m: float | None = None
     # Solo en la cola de revisión: por qué han avisado.
     reports: list[ReportOut] = []
+    person_id: UUID | None = None
+
+
+class PersonOut(BaseModel):
+    id: UUID
+    name: str
+    relation: str | None
+    deceased: bool
+    stories: list[StoryOut]
+
+
+class KnownPersonOut(BaseModel):
+    id: UUID
+    name: str
+    relation: str | None
+    deceased: bool
+    stories: int
 
 
 class StoryPatch(BaseModel):
