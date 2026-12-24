@@ -290,6 +290,7 @@ class BotonCuadrado extends StatelessWidget {
         color: c.superficie,
         borde: onPressed == null ? c.filete : c.tinta,
         minimo: Size(lado, lado),
+        radio: 12,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: IconTheme.merge(
           data: IconThemeData(color: onPressed == null ? c.piedra : c.tinta, size: 22),

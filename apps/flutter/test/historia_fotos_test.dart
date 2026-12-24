@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -101,6 +102,32 @@ void main() {
     await _pulsar(tester, find.byKey(const ValueKey('foto-f1')));
     expect(find.byTooltip('Cerrar'), findsOneWidget);
     expect(find.text('Quitar foto'), findsNothing);
+  });
+
+  testWidgets('en el visor se pasa de foto con botones y teclado, y Escape cierra', (tester) async {
+    await _ficha(
+      tester,
+      json: _json(
+        media: [
+          _foto,
+          {..._foto, 'id': 'f2'},
+        ],
+      ),
+    );
+    await _pulsar(tester, find.byKey(const ValueKey('foto-f1')));
+    expect(find.text('1 de 2'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('2 de 2'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('2 de 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Foto anterior'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 de 2'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Cerrar'), findsNothing);
   });
 
   testWidgets('quien la subió quita la foto y desaparece de la ficha', (tester) async {

@@ -68,6 +68,7 @@ ThemeData vdlTheme(VdlColors c, Brightness b) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: c.superficie,
+      hoverColor: Colors.transparent,
       contentPadding: const EdgeInsets.all(14),
       enabledBorder: OutlineInputBorder(borderSide: borde, borderRadius: BorderRadius.circular(16)),
       focusedBorder: OutlineInputBorder(

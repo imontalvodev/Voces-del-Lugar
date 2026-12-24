@@ -248,37 +248,40 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
           Icon(LucideIcons.search, size: 22, color: c.piedra),
           const SizedBox(width: 10),
           Expanded(
-            child: Semantics(
-              label: widget.onHistoria == null ? 'Buscar un pueblo, barrio o calle' : 'Buscar un sitio o una historia',
-              textField: true,
-              child: TextField(
-                controller: _texto,
-                focusNode: _foco,
-                onChanged: _cambio,
-                onSubmitted: (_) {
-                  if (_lugares.isNotEmpty) {
-                    _elegir(_lugares.first);
-                  } else if (!_buscando && _historias.isNotEmpty) {
-                    _elegirHistoria(_historias.first);
-                  }
-                },
-                textInputAction: TextInputAction.search,
-                cursorColor: c.acentoHondo,
-                style: estilo,
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  // La etiqueta ya la pone el Semantics de arriba: la pista solo se ve.
-                  hint: ExcludeSemantics(
-                    child: Text(
-                      widget.onHistoria == null ? 'Busca un pueblo, barrio o calle' : 'Busca un sitio o una historia',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: estilo.copyWith(color: c.piedra),
+            child: MergeSemantics(
+              child: Semantics(
+                label: widget.onHistoria == null
+                    ? 'Buscar un pueblo, barrio o calle'
+                    : 'Buscar un sitio o una historia',
+                child: TextField(
+                  controller: _texto,
+                  focusNode: _foco,
+                  onChanged: _cambio,
+                  onSubmitted: (_) {
+                    if (_lugares.isNotEmpty) {
+                      _elegir(_lugares.first);
+                    } else if (!_buscando && _historias.isNotEmpty) {
+                      _elegirHistoria(_historias.first);
+                    }
+                  },
+                  textInputAction: TextInputAction.search,
+                  cursorColor: c.acentoHondo,
+                  style: estilo,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    // La etiqueta ya la pone el Semantics de arriba: la pista solo se ve.
+                    hint: ExcludeSemantics(
+                      child: Text(
+                        widget.onHistoria == null ? 'Busca un pueblo, barrio o calle' : 'Busca un sitio o una historia',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: estilo.copyWith(color: c.piedra),
+                      ),
                     ),
                   ),
                 ),

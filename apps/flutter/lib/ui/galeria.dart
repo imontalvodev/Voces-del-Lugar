@@ -1,10 +1,19 @@
 import 'dart:math';
 
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
 import 'avisos.dart';
+import 'placa.dart';
+
+/// Con ratón también se arrastra: si no, en el ordenador no se pasa de foto.
+Widget _arrastrable(BuildContext context, Widget child) => ScrollConfiguration(
+  behavior: ScrollConfiguration.of(context).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+  child: child,
+);
 
 /// Fotos de una historia: una ocupa el ancho, varias van en fila. Al tocar se ven a pantalla completa.
 class Galeria extends StatelessWidget {
@@ -25,34 +34,38 @@ class Galeria extends StatelessWidget {
     }
     return SizedBox(
       height: 200,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: fotos.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, i) => _miniatura(context, i, 260, 200),
+      child: _arrastrable(
+        context,
+        ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: fotos.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, i) => _miniatura(context, i, 260, 200),
+        ),
       ),
     );
   }
 
   Widget _miniatura(BuildContext context, int i, double ancho, double alto) {
-    return Semantics(
-      container: true,
-      button: true,
-      image: true,
-      label: 'Foto ${i + 1} de ${fotos.length} de «$titulo»',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            fullscreenDialog: true,
-            builder: (_) => _Visor(fotos: fotos, inicial: i, cabeceras: cabeceras, onQuitar: onQuitar),
-          ),
+    return PlacaPulsable(
+      etiqueta: 'Foto ${i + 1} de ${fotos.length} de «$titulo»',
+      radio: 12,
+      hunde: false,
+      onPressed: () => Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => _Visor(fotos: fotos, inicial: i, cabeceras: cabeceras, onQuitar: onQuitar),
         ),
-        child: SizedBox(
-          key: ValueKey('foto-${fotos[i].id}'),
-          width: ancho,
-          height: alto,
-          child: _Imagen(key: ValueKey(fotos[i].url), url: fotos[i].url, cabeceras: cabeceras, ajuste: BoxFit.cover),
+      ),
+      child: ExcludeSemantics(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            key: ValueKey('foto-${fotos[i].id}'),
+            width: ancho,
+            height: alto,
+            child: _Imagen(key: ValueKey(fotos[i].url), url: fotos[i].url, cabeceras: cabeceras, ajuste: BoxFit.cover),
+          ),
         ),
       ),
     );
@@ -145,6 +158,26 @@ class _VisorState extends State<_Visor> {
     super.dispose();
   }
 
+  void _pasar(int cuanto) {
+    final i = _actual + cuanto;
+    if (i < 0 || i >= widget.fotos.length) return;
+    setState(() => _ampliada = false);
+    if (MediaQuery.disableAnimationsOf(context)) return _paginas.jumpToPage(i);
+    _paginas.animateToPage(i, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+  }
+
+  Widget _flecha(String etiqueta, IconData icono, int cuanto) {
+    final i = _actual + cuanto;
+    return IconButton(
+      tooltip: etiqueta,
+      color: Colors.white,
+      disabledColor: Colors.white38,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      icon: Icon(icono),
+      onPressed: i < 0 || i >= widget.fotos.length ? null : () => _pasar(cuanto),
+    );
+  }
+
   Future<void> _quitar() async {
     final foto = widget.fotos[_actual];
     final si = await confirmar(
@@ -172,61 +205,76 @@ class _VisorState extends State<_Visor> {
         systemNavigationBarColor: Colors.black,
         systemNavigationBarIconBrightness: Brightness.light,
       ),
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Column(
-            children: [
-              Row(
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _pasar(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () => _pasar(1),
+          const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).pop(),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            body: SafeArea(
+              child: Column(
                 children: [
-                  IconButton(
-                    tooltip: 'Cerrar',
-                    color: Colors.white,
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Cerrar',
+                        color: Colors.white,
+                        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      if (widget.fotos.length > 1) _flecha('Foto anterior', Icons.chevron_left, -1),
+                      Expanded(
+                        child: Text(
+                          '${_actual + 1} de ${widget.fotos.length}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                      if (widget.fotos.length > 1) _flecha('Foto siguiente', Icons.chevron_right, 1),
+                      const SizedBox(width: 48),
+                    ],
                   ),
                   Expanded(
-                    child: Text(
-                      '${_actual + 1} de ${widget.fotos.length}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white),
+                    child: _arrastrable(
+                      context,
+                      PageView.builder(
+                        controller: _paginas,
+                        physics: _ampliada ? const NeverScrollableScrollPhysics() : null,
+                        itemCount: widget.fotos.length,
+                        onPageChanged: (i) => setState(() {
+                          _actual = i;
+                          _zoom.value = Matrix4.identity();
+                        }),
+                        itemBuilder: (context, i) => InteractiveViewer(
+                          transformationController: i == _actual ? _zoom : null,
+                          maxScale: 4,
+                          onInteractionEnd: (_) => setState(() => _ampliada = _zoom.value.getMaxScaleOnAxis() > 1.01),
+                          child: _Imagen(
+                            key: ValueKey(widget.fotos[i].url),
+                            url: widget.fotos[i].url,
+                            cabeceras: widget.cabeceras,
+                            ajuste: BoxFit.contain,
+                            oscuro: true,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 48),
+                  if (widget.onQuitar != null)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size(48, 48)),
+                      onPressed: _quitando ? null : _quitar,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Quitar foto'),
+                    ),
                 ],
               ),
-              Expanded(
-                child: PageView.builder(
-                  controller: _paginas,
-                  physics: _ampliada ? const NeverScrollableScrollPhysics() : null,
-                  itemCount: widget.fotos.length,
-                  onPageChanged: (i) => setState(() {
-                    _actual = i;
-                    _zoom.value = Matrix4.identity();
-                  }),
-                  itemBuilder: (context, i) => InteractiveViewer(
-                    transformationController: i == _actual ? _zoom : null,
-                    maxScale: 4,
-                    onInteractionEnd: (_) => setState(() => _ampliada = _zoom.value.getMaxScaleOnAxis() > 1.01),
-                    child: _Imagen(
-                      key: ValueKey(widget.fotos[i].url),
-                      url: widget.fotos[i].url,
-                      cabeceras: widget.cabeceras,
-                      ajuste: BoxFit.contain,
-                      oscuro: true,
-                    ),
-                  ),
-                ),
-              ),
-              if (widget.onQuitar != null)
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size(48, 48)),
-                  onPressed: _quitando ? null : _quitar,
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Quitar foto'),
-                ),
-            ],
+            ),
           ),
         ),
       ),
