@@ -1,6 +1,7 @@
 from contextlib import suppress
 from pathlib import Path
 from tempfile import mkstemp
+from time import time
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -20,6 +21,7 @@ from voces.stories import can_read, fetch_story, media_for, settle, to_story
 router = APIRouter(tags=["media"])
 
 CHUNK_BYTES = 1024 * 1024
+STALE_UPLOAD_SECONDS = 60 * 60
 MEDIA_TYPES = {
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
@@ -157,6 +159,8 @@ def download(
     path = Path(settings.media_root) / asset["storage_key"]
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "El archivo no está en el disco")
+    # La descarga puede durar mucho: la conexión a la base se suelta antes de empezar.
+    session.close()
     return FileResponse(
         path,
         media_type=MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
@@ -177,10 +181,20 @@ def _check_admits_audio(session: Session, story_id: UUID, user_id: UUID) -> dict
     return row
 
 
+def _remove_stale_uploads(root: Path) -> None:
+    """Borra los temporales que dejó un proceso muerto a media subida."""
+    limit = time() - STALE_UPLOAD_SECONDS
+    for leftover in root.glob(".subida-*"):
+        with suppress(OSError):
+            if leftover.stat().st_mtime < limit:
+                leftover.unlink()
+
+
 def _save_upload(file: UploadFile, settings: Settings) -> Path:
     """Copia la subida por trozos a un temporal dentro de media_root."""
     root = Path(settings.media_root)
     root.mkdir(parents=True, exist_ok=True)
+    _remove_stale_uploads(root)
     descriptor, name = mkstemp(dir=root, prefix=".subida-")
     temporary = Path(name)
     complete = False

@@ -13,6 +13,9 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    # bcrypt no admite más de 72 bytes, y ninguna cuenta tiene una clave así.
+    if len(password.encode()) > 72:
+        return False
     return bcrypt.checkpw(password.encode(), password_hash.encode())
 
 

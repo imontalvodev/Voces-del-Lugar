@@ -5,7 +5,9 @@
 {
 	servers {
 		# Detrás de otro proxy de casa, la IP de quien entra viene en su cabecera.
-		trusted_proxies static private_ranges
+		# TRUSTED_PROXIES puede limitarlo a la IP de ese proxy.
+		trusted_proxies static {$TRUSTED_PROXIES:private_ranges}
+		trusted_proxies_strict
 	}
 }
 
@@ -15,15 +17,19 @@
 	@audio path_regexp ^/api/v1/stories/[^/]+/audio$
 	handle @audio {
 		request_body {
-			max_size 26MB
+			max_size 27MiB
 		}
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle /api/* {
 		request_body {
 			max_size 1MB
 		}
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		root * /srv

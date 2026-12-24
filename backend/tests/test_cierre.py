@@ -161,6 +161,25 @@ def test_una_cuenta_nueva_tiene_un_tope_al_dia(auto_client: TestClient):
     assert "Mañana" in extra.json()["detail"]
 
 
+def test_el_tope_al_dia_aguanta_envios_a_la_vez(auto_client: TestClient):
+    token = register(auto_client, "ana@example.com")
+    with ThreadPoolExecutor(8) as pool:
+        codes = [r.status_code for r in pool.map(lambda _: _put(auto_client, token, uuid4()), range(8))]
+    assert sorted(codes) == [200] * 5 + [429] * 3
+
+
+def test_reemplazar_mueve_el_sitio_y_arregla_su_descripcion(auto_client: TestClient):
+    token = register(auto_client, "ana@example.com")
+    story_id = uuid4()
+    place = story()["place"]
+    held = _put(auto_client, token, story_id, place={**place, "description": "Llama al 612345678"}).json()
+    assert held["review_reason"] == "contact"
+    moved = {**place, "latitude": place["latitude"] + 0.0001, "description": "Junto al quiosco"}
+    fixed = _put(auto_client, token, story_id, place=moved).json()
+    assert fixed["status"] == "published"
+    assert fixed["place"]["latitude"] == pytest.approx(moved["latitude"], abs=1e-6)
+
+
 # --- Los audios ---
 
 
@@ -209,7 +228,65 @@ def test_un_audio_demasiado_grande_se_corta(client: TestClient):
     assert len(_files(client)) == before
 
 
+def test_un_archivo_trucado_no_agota_la_memoria(client: TestClient):
+    import resource
+
+    token = register(client, "ana@example.com")
+    created = client.post("/api/v1/stories", json=story(body=None), headers=auth(token)).json()
+    # Millones de trozos vacíos: leerlos todos pide más de 600 MB.
+    empty = b"\x00\x00\x00\x08free" * 3_000_000
+    trick = b"\x00\x00\x00\x10ftypM4A \x00\x00\x00\x00" + empty
+    started = time.perf_counter()
+    assert _audio(client, token, created["id"], trick, "voz.m4a", "audio/mp4").status_code == 422
+    assert time.perf_counter() - started < 15
+    assert resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss < 300 * 1024
+
+
+def test_un_mp3_con_etiquetas_se_reconoce(tmp_path: Path):
+    from voces.audio import probe
+
+    # Tramas MPEG-1 capa III, 128 kbps y 44,1 kHz, tras una etiqueta ID3 vacía.
+    song = tmp_path / "cancion"
+    song.write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x64" + bytes(100) + (b"\xff\xfb\x90\x00" + bytes(413)) * 115)
+    extension, seconds = probe(song)
+    assert extension == ".mp3"
+    assert 2 <= seconds <= 4
+
+
+def test_lo_que_dejo_a_medias_un_corte_se_limpia(client: TestClient):
+    import os
+
+    token = register(client, "ana@example.com")
+    created = client.post("/api/v1/stories", json=story(body=None), headers=auth(token)).json()
+    root = Path(get_settings().media_root)
+    root.mkdir(parents=True, exist_ok=True)
+    old, recent = root / ".subida-vieja", root / ".subida-ahora"
+    old.write_bytes(b"x")
+    recent.write_bytes(b"x")
+    os.utime(old, (time.time() - 7200,) * 2)
+    try:
+        assert _audio(client, token, created["id"]).status_code == 201
+        assert not old.exists()
+        assert recent.exists()
+    finally:
+        recent.unlink(missing_ok=True)
+
+
 # --- Las cuentas ---
+
+
+def test_equivocarse_al_registrarse_no_gasta_las_altas(client: TestClient):
+    register(client, "ana@example.com")
+    body = {"email": "ana@example.com", "password": "secreto-1", "display_name": "Ana"}
+    codes = [client.post("/api/v1/auth/register", json=body).status_code for _ in range(12)]
+    assert codes == [409] * 12
+    register(client, "luis@example.com", "Luis")
+
+
+def test_entrar_con_una_contrasena_larguisima_no_rompe(client: TestClient):
+    register(client, "ana@example.com")
+    body = {"email": "ana@example.com", "password": "ñ" * 100}
+    assert client.post("/api/v1/auth/login", json=body).status_code == 401
 
 
 def test_registrarse_primero_no_da_el_mando(client: TestClient):

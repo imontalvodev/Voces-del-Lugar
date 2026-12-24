@@ -9,6 +9,7 @@ _NOMINATIM = "https://nominatim.openstreetmap.org/search"
 _USER_AGENT = "VocesDelLugar/0.1 (https://github.com/imontalvodev/Voces-del-Lugar)"
 _CACHE_SECONDS = 24 * 60 * 60
 _CACHE_MAX = 1000
+_MAX_WAIT = 3.0
 _MIN_INTERVAL = 1.0
 
 _cache: dict[str, tuple[float, list[PlaceHit]]] = {}
@@ -53,13 +54,17 @@ def search_places(query: str, client: httpx.Client) -> list[PlaceHit]:
     hits = _cached(key)
     if hits is not None:
         return hits
-    with _upstream_lock:
+    # Quien espera ocupa un hilo de la API: con mucha cola, mejor decirlo.
+    if not _upstream_lock.acquire(timeout=_MAX_WAIT):
+        raise httpx.PoolTimeout("Demasiadas búsquedas a la vez")
+    try:
         # Otro hilo puede haber buscado lo mismo mientras esperábamos.
         hits = _cached(key)
-        if hits is not None:
-            return hits
-        hits = _ask_nominatim(text, client)
-        _store(key, hits)
+        if hits is None:
+            hits = _ask_nominatim(text, client)
+            _store(key, hits)
+    finally:
+        _upstream_lock.release()
     return hits
 
 

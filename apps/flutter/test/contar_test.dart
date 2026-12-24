@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'dart:io';
@@ -32,7 +33,7 @@ Future<_Llamadas> _asistente(
   WidgetTester tester, {
   bool conCuenta = true,
   String estado = 'pending_review',
-  http.Response? Function(http.Request request)? responder,
+  FutureOr<http.Response?> Function(http.Request request)? responder,
   Borrador? borrador,
   GlobalKey<ContarPageState>? clave,
 }) async {
@@ -45,7 +46,7 @@ Future<_Llamadas> _asistente(
   final api = VocesApi(
     client: MockClient((request) async {
       llamadas.peticiones.add(request);
-      final propia = responder?.call(request);
+      final propia = await responder?.call(request);
       if (propia != null) return propia;
       final cuerpo = request.body.isEmpty ? <String, dynamic>{} : jsonDecode(request.body) as Map<String, dynamic>;
       return http.Response(
@@ -485,5 +486,51 @@ void main() {
     await _pulsar(tester, 'Guardar y seguir luego');
     expect(llamadas.salidas, 1);
     expect((await Borrador.cargar())!.sitio, 'La fuente');
+  });
+
+  testWidgets('mientras se envía no se puede salir ni borrar', (tester) async {
+    final espera = Completer<http.Response?>();
+    final llamadas = await _asistente(tester, responder: (_) => espera.future);
+    await _rellenar(tester);
+    await tester.ensureVisible(find.text('Guardar la historia'));
+    await tester.tap(find.text('Guardar la historia'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(llamadas.peticiones, hasLength(1));
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Salir y borrar lo que llevo'), findsNothing);
+    expect(llamadas.salidas, 0);
+
+    espera.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Gracias. Tu historia está guardada.'), findsOneWidget);
+  });
+
+  testWidgets('si ya se publicó la primera versión, lo corregido después no se pierde', (tester) async {
+    await _asistente(
+      tester,
+      responder: (_) => http.Response(
+        jsonEncode({
+          'id': 'nueva',
+          'number': 197,
+          'title': 'El título de antes',
+          'body': 'El texto de antes.',
+          'license': 'CC-BY-SA-4.0',
+          'status': 'published',
+          'category': 'otro',
+          'place': {'id': 'p', 'name': 'La fuente', 'latitude': 40.2, 'longitude': -3.7},
+          'media': [],
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
+    await _rellenar(tester);
+    await _pulsar(tester, 'Guardar la historia');
+    expect(find.text('Gracias. Tu historia está guardada.'), findsNothing);
+    expect(find.textContaining('ya se publicó con lo que mandaste'), findsOneWidget);
+    expect((await Borrador.cargar())!.titulo, 'La noche que se heló la fuente');
   });
 }

@@ -153,6 +153,8 @@ def publish(
     background: BackgroundTasks,
 ) -> StoryOut:
     _require_moderator(user)
+    # Se bloquea antes de comprobar, para que no cambie entre la comprobación y la publicación.
+    session.execute(text("SELECT 1 FROM stories WHERE id = :id FOR UPDATE"), {"id": story_id})
     row = _require_story(session, story_id)
     assert_publishable(session, row)
     _move_story(

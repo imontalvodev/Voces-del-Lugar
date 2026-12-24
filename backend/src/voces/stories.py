@@ -55,6 +55,8 @@ def save_story(session: Session, story_id: UUID, author_id: UUID, payload: Story
     validate_story(payload)
     current = _lock_story(session, story_id)
     if current is None:
+        # La cuenta se bloquea antes de contar, para que dos envíos a la vez no se salten el tope.
+        session.execute(text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": author_id})
         limit_reached = _daily_limit_reached(session, author_id)
         if limit_reached is None:
             if _insert_story(session, story_id, author_id, payload):
@@ -110,13 +112,29 @@ def _daily_limit_reached(session: Session, author_id: UUID) -> int | None:
     return limit if row["recent"] >= limit else None
 
 
-def _place_id(session: Session, author_id: UUID, place: PlaceIn) -> UUID:
-    existing = session.execute(
+def _place_id(session: Session, author_id: UUID, place: PlaceIn, replacing: UUID | None = None) -> UUID:
+    values = {
+        "name": place.name.strip(),
+        "place_type": place.place_type,
+        "description": place.description,
+        "lng": place.longitude,
+        "lat": place.latitude,
+    }
+    # El sitio elegido queda bloqueado para que nadie lo borre antes de usarlo.
+    lock = "FOR KEY SHARE" if replacing is None else "FOR UPDATE"
+    matches = session.execute(
         text(
-            """
-            SELECT id
+            f"""
+            SELECT id, created_by IS NOT DISTINCT FROM :author_id AS own,
+                   (
+                       name = CAST(:name AS text)
+                       AND place_type = CAST(:place_type AS text)
+                       AND description IS NOT DISTINCT FROM CAST(:description AS text)
+                       AND ST_Y(location::geometry) = :lat
+                       AND ST_X(location::geometry) = :lng
+                   ) AS same
             FROM places
-            WHERE lower(btrim(name)) = lower(btrim(:name))
+            WHERE lower(btrim(name)) = lower(btrim(CAST(:name AS text)))
               AND ST_DWithin(
                     location,
                     ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
@@ -129,13 +147,31 @@ def _place_id(session: Session, author_id: UUID, place: PlaceIn) -> UUID:
                         WHERE stories.place_id = places.id AND stories.status = 'published'
                     )
                   )
-            LIMIT 1
+            ORDER BY same DESC
+            {lock}
             """
         ),
-        {"name": place.name, "lng": place.longitude, "lat": place.latitude, "author_id": author_id},
-    ).scalar()
-    if existing is not None:
-        return existing
+        {**values, "author_id": author_id},
+    ).mappings().all()
+    if matches and (replacing is None or matches[0]["same"]):
+        return matches[0]["id"]
+    for match in matches:
+        if match["own"] and not _place_used(session, match["id"], replacing):
+            session.execute(
+                text(
+                    """
+                    UPDATE places
+                    SET name = :name, place_type = :place_type, description = :description,
+                        location = ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography
+                    WHERE id = :id
+                    """
+                ),
+                {**values, "id": match["id"]},
+            )
+            return match["id"]
+    for match in matches:
+        if not match["own"]:
+            return match["id"]
     return session.execute(
         text(
             """
@@ -148,15 +184,18 @@ def _place_id(session: Session, author_id: UUID, place: PlaceIn) -> UUID:
             RETURNING id
             """
         ),
-        {
-            "name": place.name.strip(),
-            "place_type": place.place_type,
-            "description": place.description,
-            "lng": place.longitude,
-            "lat": place.latitude,
-            "created_by": author_id,
-        },
+        {**values, "created_by": author_id},
     ).scalar_one()
+
+
+def _place_used(session: Session, place_id: UUID, except_story: UUID) -> bool:
+    return (
+        session.execute(
+            text("SELECT 1 FROM stories WHERE place_id = :place_id AND id <> :story_id LIMIT 1"),
+            {"place_id": place_id, "story_id": except_story},
+        ).first()
+        is not None
+    )
 
 
 def _story_values(payload: StoryIn) -> dict:
@@ -203,6 +242,10 @@ def _insert_story(session: Session, story_id: UUID, author_id: UUID, payload: St
 
 
 def _replace_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryIn) -> None:
+    previous = session.execute(
+        text("SELECT place_id FROM stories WHERE id = :id"), {"id": story_id}
+    ).scalar_one()
+    place_id = _place_id(session, author_id, payload.place, replacing=story_id)
     session.execute(
         text(
             """
@@ -219,9 +262,25 @@ def _replace_story(session: Session, story_id: UUID, author_id: UUID, payload: S
         {
             **_story_values(payload),
             "id": story_id,
-            "place_id": _place_id(session, author_id, payload.place),
+            "place_id": place_id,
         },
     )
+    if previous != place_id:
+        # Primero se bloquea: así el borrado ve las historias que otra petición acabe de guardar en él.
+        values = {"id": previous, "author_id": author_id}
+        session.execute(
+            text("SELECT 1 FROM places WHERE id = :id AND created_by = :author_id FOR UPDATE"), values
+        )
+        session.execute(
+            text(
+                """
+                DELETE FROM places
+                WHERE id = :id AND created_by = :author_id
+                  AND NOT EXISTS (SELECT 1 FROM stories WHERE place_id = places.id)
+                """
+            ),
+            values,
+        )
 
 
 def settle(session: Session, story_id: UUID, settings: Settings) -> None:

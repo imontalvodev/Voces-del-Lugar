@@ -38,6 +38,16 @@ const maxGrabacion = kIsWeb ? Duration(minutes: 13) : Duration(minutes: 50);
 /// Lo que admite el servidor por audio.
 const maxBytesAudio = 25 * 1024 * 1024;
 
+/// Borra del móvil una grabación. Solo los archivos que ha creado este grabador.
+Future<void> borrarGrabacion(String? ruta) async {
+  if (kIsWeb || ruta == null || !RegExp(r'[/\\]voz-\d+\.m4a$').hasMatch(ruta)) return;
+  try {
+    await File(ruta).delete();
+  } catch (_) {
+    // Ya no estaba.
+  }
+}
+
 enum EstadoGrabador { lista, grabando, pausa, terminada, sinMicrofono }
 
 /// Grabador: botón carmín de 96, tiempo y medidor de voz. El medidor se
@@ -72,6 +82,12 @@ class GrabadorState extends State<Grabador> {
   StreamSubscription<Amplitude>? _nivel;
   StreamSubscription<RecordState>? _estados;
   Future<void>? _cierre;
+
+  /// El fichero de la grabación en curso.
+  String? _ruta;
+
+  /// Pendiente mientras se comprueba que el micrófono ha vuelto a grabar.
+  Completer<bool>? _reanudando;
   Timer? _reloj;
   final _niveles = <double>[];
   int _segundos = 0;
@@ -161,7 +177,8 @@ class GrabadorState extends State<Grabador> {
         ruta = '${dir.path}/voz-${DateTime.now().millisecondsSinceEpoch}.m4a';
       }
       _motivoPausa = null;
-      _estados ??= _recorder.onStateChanged().listen(_cambiaGrabador, onError: (_) {});
+      _estados ??= _recorder.onStateChanged().listen(_cambiaGrabador, onError: (_) => _seHaParado());
+      _ruta = kIsWeb ? null : ruta;
       await _recorder.start(config, path: ruta);
       _nivel = _recorder.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
         if (!mounted || _estado != EstadoGrabador.grabando) return;
@@ -200,21 +217,59 @@ class GrabadorState extends State<Grabador> {
   }
 
   void _cambiaGrabador(RecordState estado) {
-    if (estado == RecordState.pause && _estado == EstadoGrabador.grabando && _cierre == null) {
-      _mostrarPausa(_pausaSola);
+    switch (estado) {
+      case RecordState.record:
+        _resolverReanudacion(true);
+      case RecordState.pause:
+        _resolverReanudacion(false);
+        if (_estado == EstadoGrabador.grabando && _cierre == null) _mostrarPausa(_pausaSola);
+      case RecordState.stop:
+        _seHaParado();
     }
   }
 
+  void _resolverReanudacion(bool grabando) {
+    final prueba = _reanudando;
+    if (prueba != null && !prueba.isCompleted) prueba.complete(grabando);
+  }
+
+  /// El grabador se ha cerrado sin pedirlo (disco lleno, micrófono perdido):
+  /// se entrega lo que haya grabado hasta aquí.
+  void _seHaParado() {
+    _resolverReanudacion(false);
+    if (_cierre != null || (_estado != EstadoGrabador.grabando && _estado != EstadoGrabador.pausa)) return;
+    _motivoPausa = 'La grabación se ha parado sola. Hasta aquí está guardada: escúchala antes de seguir.';
+    unawaited(_terminar());
+  }
+
+  /// El tiempo solo vuelve a contar cuando consta que se está grabando.
   Future<void> _seguir() async {
-    await _recorder.resume();
+    if (_reanudando != null || _cierre != null) return;
+    final prueba = _reanudando = Completer<bool>();
+    var grabando = false;
+    try {
+      await _recorder.resume();
+      // isRecording también es cierto en pausa: hay que mirar las dos cosas.
+      if (await _recorder.isRecording() && !await _recorder.isPaused()) _resolverReanudacion(true);
+      grabando = await prueba.future.timeout(const Duration(seconds: 2), onTimeout: () => false);
+      // Puede haberse vuelto a pausar justo después de arrancar.
+      grabando = grabando && !await _recorder.isPaused();
+    } catch (_) {
+      // Sin prueba de que grabe, sigue en pausa.
+    } finally {
+      _reanudando = null;
+    }
+    if (!mounted || _cierre != null || _estado != EstadoGrabador.pausa) return;
+    if (!grabando) {
+      _mostrarPausa('El micrófono sigue ocupado. Espera a que acabe la llamada y pulsa «Seguir».');
+      return;
+    }
     _contar();
     unawaited(_aviso.mostrar(llevado: Duration(seconds: _segundos), pausada: false));
-    if (mounted) {
-      setState(() {
-        _estado = EstadoGrabador.grabando;
-        _motivoPausa = null;
-      });
-    }
+    setState(() {
+      _estado = EstadoGrabador.grabando;
+      _motivoPausa = null;
+    });
   }
 
   /// Una sola vez aunque lo pidan a la vez el límite y la persona.
@@ -226,9 +281,16 @@ class GrabadorState extends State<Grabador> {
     await _nivel?.cancel();
     unawaited(_aviso.quitar());
     try {
-      final ruta = await _recorder.stop();
+      String? ruta;
+      try {
+        ruta = await _recorder.stop();
+      } catch (_) {
+        // Si ya se había parado solo, queda el fichero.
+      }
+      ruta ??= _ruta;
       if (ruta == null) throw StateError('sin ruta');
       final bytes = await XFile(ruta).readAsBytes();
+      if (bytes.isEmpty) throw StateError('grabación vacía');
       HapticFeedback.mediumImpact();
       widget.onCambio(
         Grabacion(
@@ -274,14 +336,7 @@ class GrabadorState extends State<Grabador> {
       _niveles.clear();
       _motivoPausa = null;
     });
-    // Solo se borran los archivos que ha creado este grabador.
-    if (!kIsWeb && ruta != null && RegExp(r'[/\\]voz-\d+\.m4a$').hasMatch(ruta)) {
-      try {
-        await File(ruta).delete();
-      } on FileSystemException {
-        // Ya no estaba.
-      }
-    }
+    await borrarGrabacion(ruta);
   }
 
   @override

@@ -88,6 +88,9 @@ class ContarPageState extends State<ContarPage> {
 
   /// La grabación o el archivo que ya se ha subido.
   Object? _subido;
+
+  /// La que se intentó subir la última vez, llegara o no la respuesta.
+  Object? _intentado;
   bool _audioPerdido = false;
   bool _publicada = false;
   Timer? _guardado;
@@ -128,9 +131,12 @@ class ContarPageState extends State<ContarPage> {
         );
       } catch (_) {
         b.audioRuta = null;
-        perdido = true;
-        if (b.modo == 'grabar' && b.paso > 2) b.paso = 2;
       }
+    }
+    // En la web la grabación no queda en el borrador: solo su duración.
+    if (grabacion == null && b.audioSegundos != null) {
+      perdido = true;
+      if (b.modo == 'grabar' && b.paso > 2) b.paso = 2;
     }
     if (!mounted) return;
     // Los campos se rellenan antes de cambiar de borrador: al hacerlo, `_anotar`
@@ -235,12 +241,14 @@ class ContarPageState extends State<ContarPage> {
 
   /// Atrás del sistema o del asistente: paso anterior; en el primero, pregunta.
   Future<void> atras() async {
+    if (_guardando) return;
     if (_paso == 5) return _otra(salir: true);
     if (_paso > 1) return _irA(_paso - 1);
     await _salir();
   }
 
   Future<void> _salir() async {
+    if (_guardando) return;
     // `true` guarda para luego, `false` borra y cerrar de otra forma es seguir aquí.
     final guardar = await showDialog<bool>(
       context: context,
@@ -268,15 +276,18 @@ class ContarPageState extends State<ContarPage> {
           ),
         ],
         child: Text(
-          'Puedes dejarlo para luego. Si lo borras, se perderá lo que has grabado o escrito.',
+          kIsWeb && _grabacion != null
+              ? 'Puedes dejarlo para luego, pero la grabación se pierde si cierras la página. '
+                    'Si lo borras, se perderá lo que has grabado o escrito.'
+              : 'Puedes dejarlo para luego. Si lo borras, se perderá lo que has grabado o escrito.',
           style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontSize: 17),
         ),
       ),
     );
     if (guardar == null || !mounted) return;
-    if (!guardar) return _otra(salir: true);
     await _grabador.currentState?.terminarSiGraba();
     if (!mounted) return;
+    if (!guardar) return _otra(salir: true);
     _anotar();
     _guardado?.cancel();
     await _b.guardar();
@@ -285,7 +296,9 @@ class ContarPageState extends State<ContarPage> {
 
   Future<void> _otra({bool salir = false}) async {
     _guardado?.cancel();
+    final ruta = _grabacion?.ruta;
     await Borrador.borrar();
+    unawaited(borrarGrabacion(ruta));
     if (!mounted) return;
     setState(() {
       _b = Borrador();
@@ -294,7 +307,7 @@ class ContarPageState extends State<ContarPage> {
       _archivo = null;
       _intentoSitio = _intentoHistoria = _intentoGuardar = _errorGuardar = false;
       _creada = null;
-      _subido = null;
+      _subido = _intentado = null;
       _audioPerdido = false;
       _motivoError = _avisoServidor = null;
       _publicada = false;
@@ -319,24 +332,13 @@ class ContarPageState extends State<ContarPage> {
   /// Antes de guardar, el sitio y la historia tienen que seguir ahí; si no,
   /// vuelve al paso que falta.
   Future<bool> _todoListo() async {
-    final ruta = switch (_b.modo) {
-      'grabar' => _grabacion?.ruta,
-      'adjuntar' => kIsWeb ? null : _archivo?.path,
-      _ => null,
-    };
+    final ruta = _b.modo == 'adjuntar' && !kIsWeb ? _archivo?.path : null;
     if (ruta != null) {
       try {
         await XFile(ruta).length();
       } catch (_) {
         if (!mounted) return false;
-        _cambiar(() {
-          if (_b.modo == 'grabar') {
-            _grabacion = null;
-            _audioPerdido = true;
-          } else {
-            _archivo = null;
-          }
-        });
+        _cambiar(() => _archivo = null);
       }
     }
     if (!mounted) return false;
@@ -368,46 +370,76 @@ class ContarPageState extends State<ContarPage> {
       _motivoError = null;
       _avisoServidor = null;
     });
+    final b = _b;
+    final grabacion = _grabacion;
+    final archivo = _archivo;
+    bool otroBorrador() => !mounted || _b.id != b.id;
     try {
+      final titulo = _titulo.text.trim();
+      final texto = b.modo == 'escribir' ? _texto.text.trim() : '';
       // El identificador queda en disco antes de enviar: repetir el envío no
       // crea otra historia.
-      await _b.guardar();
+      await b.guardar();
+      if (otroBorrador()) return;
       var creada = await widget.api.putStory(
-        _b.id,
-        title: _titulo.text.trim(),
-        body: _b.modo == 'escribir' ? _texto.text.trim() : '',
+        b.id,
+        title: titulo,
+        body: texto,
         narratorName: _narrador.text.trim(),
         relation: _parentesco.text.trim(),
-        deceased: _b.fallecido,
-        license: _b.licencia,
+        deceased: b.fallecido,
+        license: b.licencia,
         placeName: _sitio.text.trim(),
-        point: _punto!,
-        category: _b.tipo ?? 'otro',
+        point: LatLng(b.lat!, b.lng!),
+        category: b.tipo ?? 'otro',
         decade: decadaDeEpoca(_epoca.text),
       );
-      final Object? audio = switch (_b.modo) {
-        'grabar' => _grabacion,
-        'adjuntar' => _archivo,
+      if (otroBorrador()) return;
+      final Object? audio = switch (b.modo) {
+        'grabar' => grabacion,
+        'adjuntar' => archivo,
         _ => null,
       };
       // Publicada y con audio es que un intento anterior ya terminó.
       if (audio != null && audio != _subido && !(creada.published && creada.hasAudio)) {
-        if (_b.modo == 'grabar') {
-          creada = await widget.api.uploadAudio(creada.id, _grabacion!.nombre, _grabacion!.bytes);
-          if (creada.hasAudio) await Duraciones.guardar(creada.mediaUrls.first, _grabacion!.duracion);
+        if (b.modo == 'grabar') {
+          _intentado = audio;
+          creada = await widget.api.uploadAudio(creada.id, grabacion!.nombre, grabacion.bytes);
+          if (otroBorrador()) return;
+          if (creada.hasAudio) await Duraciones.guardar(creada.mediaUrls.first, grabacion.duracion);
         } else {
-          creada = await widget.api.uploadAudio(creada.id, _archivo!.name, await _archivo!.readAsBytes());
+          final bytes = await archivo!.readAsBytes();
+          if (otroBorrador()) return;
+          _intentado = audio;
+          creada = await widget.api.uploadAudio(creada.id, archivo.name, bytes);
         }
+        if (otroBorrador()) return;
         _subido = audio;
+      }
+      // Publicada con lo de un intento anterior: lo cambiado después no ha llegado.
+      final cambiada =
+          creada.title.trim() != titulo ||
+          (b.modo == 'escribir' && creada.body != null && creada.body!.trim() != texto) ||
+          (audio != null && _intentado != null && audio != _intentado);
+      if (creada.published && cambiada) {
+        setState(() {
+          _errorGuardar = true;
+          _motivoError =
+              'Esta historia ya se publicó con lo que mandaste la primera vez. '
+              'Lo que has cambiado después sigue aquí, sin enviar.';
+        });
+        return;
       }
       // Si pasó el filtro ya está publicada; si no, quien modera puede publicarla.
       if (publicar && !creada.published && (widget.api.account?.canModerate ?? false)) {
         creada = await widget.api.publish(creada.id);
+        if (otroBorrador()) return;
       }
       final publica = creada.published;
       _guardado?.cancel();
       await Borrador.borrar();
-      if (!mounted) return;
+      if (b.modo == 'grabar' && creada.hasAudio) unawaited(borrarGrabacion(grabacion?.ruta));
+      if (!mounted || otroBorrador()) return;
       HapticFeedback.mediumImpact();
       setState(() {
         _creada = creada;
@@ -417,7 +449,8 @@ class ContarPageState extends State<ContarPage> {
       if (_desplazamiento.hasClients) _desplazamiento.jumpTo(0);
       if (publica) mostrarNotificacion(context, 'Publicada. Ya está en el mapa.');
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || otroBorrador()) return;
+      final estado = e.status ?? 0;
       if (e.message.contains('caducado') || widget.api.account == null) {
         final otraVez = await confirmar(
           context,
@@ -425,16 +458,17 @@ class ContarPageState extends State<ContarPage> {
           mensaje: 'Entra otra vez para guardarla. No perderás nada de lo que has grabado o escrito.',
           si: 'Entrar otra vez',
         );
-        if (otraVez && await _entrar(caducada: true)) return _guardar(publicar: publicar);
+        // Con `await`, el `finally` no da por terminado el envío que se repite.
+        if (otraVez && await _entrar(caducada: true)) await _guardar(publicar: publicar);
       } else {
         setState(() {
           _errorGuardar = true;
           _motivoError = e.status == 413 ? e.message : e.motivo;
-          _avisoServidor = e.status == 429 ? e.message : null;
+          _avisoServidor = estado >= 400 && estado < 500 ? e.message : null;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _errorGuardar = true);
+      if (!otroBorrador()) setState(() => _errorGuardar = true);
     } finally {
       if (mounted) setState(() => _guardando = false);
     }

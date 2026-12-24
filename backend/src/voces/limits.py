@@ -6,6 +6,7 @@ from threading import Lock
 from fastapi import HTTPException, Request, status
 
 ALL: list["RateLimiter"] = []
+MAX_KEYS = 10_000
 
 
 class RateLimiter:
@@ -26,6 +27,9 @@ class RateLimiter:
             if now >= self._next_purge:
                 self._hits = {k: v for k, v in self._hits.items() if v[-1] > limit}
                 self._next_purge = now + self.seconds
+            if key not in self._hits and len(self._hits) >= MAX_KEYS:
+                # Lleno: sale la clave más antigua.
+                del self._hits[next(iter(self._hits))]
             hits = self._hits.setdefault(key, deque())
             while hits and hits[0] <= limit:
                 hits.popleft()

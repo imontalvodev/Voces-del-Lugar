@@ -18,6 +18,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 login_by_account = RateLimiter(10, 15 * 60)
 login_by_ip = RateLimiter(60, 15 * 60)
 register_by_ip = RateLimiter(10, 60 * 60)
+register_tries_by_ip = RateLimiter(60, 60 * 60)
 
 
 @router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
@@ -27,10 +28,11 @@ def register(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> TokenOut:
-    register_by_ip.check(client_ip(request))
+    ip = client_ip(request)
+    register_tries_by_ip.check(ip)
     display_name = payload.display_name.strip()
     if moderation.hold_reason(display_name):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Ese nombre no se puede usar")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Ese nombre no se puede usar")
     email = payload.email.lower()
     exists = session.execute(
         text("SELECT 1 FROM users WHERE email = :email"),
@@ -38,6 +40,8 @@ def register(
     ).first()
     if exists:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ese email ya tiene cuenta")
+    # Equivocarse no gasta: en una casa o una escuela comparten IP.
+    register_by_ip.check(ip)
     try:
         user_id = session.execute(
             text(
