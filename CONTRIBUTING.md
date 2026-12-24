@@ -6,7 +6,7 @@ Antes de nada, lee [`docs/VISION.md`](./docs/VISION.md) para entender qué es el
 
 ## Estado actual del proyecto
 
-El proyecto está en **Fase 1 — MVP**. Cómo levantarlo está en el [`README.md`](./README.md). Postgres y la API salen de `docker compose up`. La app está en `apps/flutter/`.
+El proyecto está en **Fase 1 — MVP**. Cómo levantarlo está en el [`README.md`](./README.md). Postgres y la API salen de `docker compose up`. La app está en `apps/flutter/`. Lo que ya hay y lo que falta, en el [`CHANGELOG.md`](./CHANGELOG.md): si tu cambio lo nota quien usa o despliega la app, apúntalo ahí.
 
 ## Stack técnico
 

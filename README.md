@@ -54,7 +54,9 @@ Fuera de `localhost` y sin HTTPS el navegador no da la posición ni el micrófon
 
 ## Estado del proyecto
 
-Fase 1 — MVP: cuenta, historia con texto o audio, consentimiento, moderación y mapa. Aún no hay cola de procesado de media ni fotos.
+Fase 1 — MVP, sin publicar todavía. Funcionan la cuenta, el mapa con la barra de años, contar con audio, texto o fotos, las personas, la búsqueda, la moderación por reglas y las denuncias. Se prueba en web y Android; iOS queda para más adelante.
+
+Qué ha cambiado y qué falta para publicar: [`CHANGELOG.md`](./CHANGELOG.md).
 
 Ver fases completas en [`docs/VISION.md`](./docs/VISION.md#fases-de-alcance-a-alto-nivel).
 
