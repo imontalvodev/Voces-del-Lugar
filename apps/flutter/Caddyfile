@@ -14,8 +14,8 @@
 {$SITE_ADDRESS::80} {
 	import /etc/caddy/tls-{$TLS_MODE:none}.conf
 	encode zstd gzip
-	@audio path_regexp ^/api/v1/stories/[^/]+/audio$
-	handle @audio {
+	@ficheros path_regexp ^/api/v1/stories/[^/]+/(audio|photos/[^/]+)$
+	handle @ficheros {
 		request_body {
 			max_size 27MiB
 		}
