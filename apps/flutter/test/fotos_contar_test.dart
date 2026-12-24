@@ -271,8 +271,9 @@ void main() {
           fallar = false;
           return _json({'detail': 'Ahora no'}, 500);
         }
-        if (r.method == 'PUT' && !r.url.path.contains('/photos/'))
+        if (r.method == 'PUT' && !r.url.path.contains('/photos/')) {
           guardada = jsonDecode(r.body) as Map<String, dynamic>;
+        }
         if (r.url.path.contains('/photos/')) subidas.add(r.url.pathSegments.last);
         return _json(publicada(guardada));
       },

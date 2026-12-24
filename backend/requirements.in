@@ -5,6 +5,7 @@ email-validator>=2.2
 fastapi>=0.115
 geoalchemy2>=0.15
 httpx[http2]>=0.28
+pillow>=12
 psycopg[binary]>=3.2
 pydantic-settings>=2.6
 pyjwt>=2.10

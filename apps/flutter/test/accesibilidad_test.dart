@@ -44,8 +44,9 @@ VocesApi _api({String? rol}) {
   final api = VocesApi(
     client: MockClient((request) async {
       final ruta = request.url.path;
-      if (ruta.endsWith('/push/prefs'))
+      if (ruta.endsWith('/push/prefs')) {
         return http.Response(jsonEncode({'notify_own': true, 'notify_review': true}), 200);
+      }
       if (ruta.endsWith('/push/places')) {
         return http.Response(
           jsonEncode([

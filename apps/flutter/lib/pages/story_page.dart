@@ -566,7 +566,7 @@ class _Ficha extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Text([story.placeName, if (decadeLabel(story.decade) case final epoca?) epoca].join('. '), style: secundario),
+        Text([story.placeName, ?decadeLabel(story.decade)].join('. '), style: secundario),
         if (story.approximate) Text('Zona aproximada', style: secundario),
         Text(
           '${story.narratorDeceased ? 'Lo contaba' : 'Lo cuenta'} '

@@ -117,6 +117,10 @@ packaging==26.4
     #   -c requirements.txt
     #   geoalchemy2
     #   pytest
+pillow==13.0.0
+    # via
+    #   -c requirements.txt
+    #   -r requirements.in
 pluggy==1.7.0
     # via
     #   pytest
