@@ -237,6 +237,19 @@ def test_la_historia_dice_quien_la_recogio(client: TestClient):
     assert [item["author_name"] for item in mine] == ["Luis"]
     assert [(item["id"], item["author_name"]) for item in review] == [(pending["id"], "Luis")]
     assert [item["author_name"] for item in on_map] == ["Lucía Ortega"]
+def test_corregir_sin_titulo_no_rompe_la_historia(client: TestClient):
+    token = _register(client, "ana@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    story_id = client.post("/api/v1/stories", json=_story(), headers=headers).json()["id"]
+
+    for title in (None, "   "):
+        response = client.patch(f"/api/v1/stories/{story_id}", json={"title": title}, headers=headers)
+        assert response.status_code == 422, response.text
+
+    cleared = client.patch(f"/api/v1/stories/{story_id}", json={"body": "   "}, headers=headers)
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["body"] is None
+    assert cleared.json()["title"] == "La esquina"
 
 
 def test_el_mapa_del_mundo_entero_ve_las_historias(client: TestClient):
@@ -249,3 +262,14 @@ def test_el_mapa_del_mundo_entero_ve_las_historias(client: TestClient):
         response = client.get(f"/api/v1/stories/map?{box}")
         assert response.status_code == 200, response.text
         assert [s["id"] for s in response.json()] == [story_id]
+
+
+def test_el_mapa_respeta_el_limite(client: TestClient):
+    token = _register(client, "ana@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    for title in ("Una", "Dos"):
+        story_id = client.post("/api/v1/stories", json=_story(title), headers=headers).json()["id"]
+        client.post(f"/api/v1/stories/{story_id}/publish", headers=headers)
+    box = "west=-180&south=-85&east=180&north=85"
+    assert [s["title"] for s in client.get(f"/api/v1/stories/map?{box}&limit=1").json()] == ["Dos"]
+    assert client.get(f"/api/v1/stories/map?{box}&limit=0").status_code == 422

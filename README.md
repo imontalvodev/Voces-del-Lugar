@@ -41,6 +41,15 @@ cd apps/flutter
 flutter run -d web-server --web-port 8080 --dart-define=API_BASE=http://localhost:8001
 ```
 
+Sin `API_BASE`, la app web busca la API en el puerto 8001 de la misma máquina que la sirve. Para abrirla desde otro equipo de la red basta con escuchar en todas las interfaces y entrar por la IP:
+
+```bash
+cd backend && ../.venv/bin/uvicorn voces.main:app --app-dir src --host 0.0.0.0 --port 8001
+cd apps/flutter && flutter build web --release && python3 -m http.server 8080 --bind 0.0.0.0 --directory build/web
+```
+
+Fuera de `localhost` y sin HTTPS el navegador no da la posición ni el micrófono: el mapa se abre igual y la historia se puede escribir o adjuntar un audio.
+
 `docker compose up` levanta también la API. Contrato en [`docs/api/mvp.md`](./docs/api/mvp.md). La primera cuenta que se registra es administradora y puede publicar.
 
 ## Estado del proyecto
@@ -51,14 +60,14 @@ Ver fases completas en [`docs/VISION.md`](./docs/VISION.md#fases-de-alcance-a-al
 
 ## Servir en público
 
-Hace falta un dominio apuntando a la máquina. En el entorno del compose, sin commitearlo:
+El compose levanta la base, la API y la web (Caddy sirve la app y pasa `/api` a la API):
 
 ```bash
-export POSTGRES_PASSWORD='una-clave-larga'
-export JWT_SECRET='otra-clave-de-al-menos-32-caracteres'
-export VOCES_DOMAIN='voces.example'
+cp deploy/.env.example .env   # y rellenarlo; no se commitea
 docker compose -f docker-compose.prod.yml up -d --build
 ```
+
+`deploy/.env.example` explica las tres formas de servirlo: detrás de otro proxy, con dominio propio o con HTTPS en casa sin dominio.
 
 Copia de la base y de los audios:
 
@@ -67,7 +76,7 @@ docker compose -f docker-compose.prod.yml exec -T db pg_dump -U voces voces > vo
 docker compose -f docker-compose.prod.yml exec -T api tar -C /data -czf - media > voces-media.tgz
 ```
 
-La app web se construye con `--dart-define=API_BASE=https://voces.example`.
+La web usa la API de su mismo origen. La app de Android se construye con `--dart-define=API_BASE=https://voces.example`.
 
 Avisos push (opcional). Android, por UnifiedPush, solo necesita la clave VAPID:
 
@@ -75,7 +84,7 @@ Avisos push (opcional). Android, por UnifiedPush, solo necesita la clave VAPID:
 cd backend && PYTHONPATH=src ../.venv/bin/python -m voces.push claves   # copia VAPID_PRIVATE_KEY al entorno
 ```
 
-iOS necesita una clave APNs (`.p8`) de la cuenta de Apple: `APNS_KEY_ID`, `APNS_TEAM_ID` y `APNS_KEY_PATH`, con el fichero montado en el contenedor de la API. Sin ella, iOS no recibe avisos y lo demás sigue igual.
+iOS queda para más adelante: sus avisos necesitarán una clave APNs de Apple y montarla en el contenedor de la API.
 
 ## Licencias
 

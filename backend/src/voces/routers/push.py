@@ -202,15 +202,15 @@ def _prefs(session: Session, user_id: UUID) -> PrefsOut:
 def _check_device(payload: DeviceIn) -> None:
     if payload.platform == "apns":
         if not _APNS_TOKEN.fullmatch(payload.endpoint):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "El token de APNs no vale")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "El token de APNs no vale")
         return
     if not payload.p256dh or not payload.auth:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Faltan las claves del Web Push")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Faltan las claves del Web Push")
     # La API manda a esta URL: nada que no sea https público.
     parts = urlsplit(payload.endpoint)
     host = (parts.hostname or "").lower()
     if parts.scheme != "https" or not host or host == "localhost" or host.endswith(".localhost") or _private_ip(host):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "La dirección del aviso tiene que ser https pública")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "La dirección del aviso tiene que ser https pública")
 
 
 def _private_ip(host: str) -> bool:
