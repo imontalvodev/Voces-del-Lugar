@@ -416,10 +416,10 @@ class GrabadorVista extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: c.azulejo,
-          border: Border.all(color: c.tinta, width: 2),
-          borderRadius: BorderRadius.circular(2),
-          boxShadow: [BoxShadow(color: c.sombra, offset: const Offset(3, 3))],
+          color: c.superficie,
+          border: Border.all(color: c.borde, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [BoxShadow(color: c.sombra, offset: const Offset(0, 2), blurRadius: 8)],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -435,7 +435,7 @@ class GrabadorVista extends StatelessWidget {
                           Container(
                             width: 14,
                             height: 14,
-                            decoration: BoxDecoration(color: c.carmin, shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: c.peligro, shape: BoxShape.circle),
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -453,7 +453,7 @@ class GrabadorVista extends StatelessWidget {
                             style: letra.bodyMedium!.copyWith(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
-                              color: grabando ? c.carmin : c.tinta,
+                              color: grabando ? c.peligro : c.tinta,
                             ),
                           ),
                         ),
@@ -461,7 +461,10 @@ class GrabadorVista extends StatelessWidget {
                     ),
                   ),
                 ),
-                Text('Hasta ${maxGrabacion.inMinutes} min',style: letra.bodySmall!.copyWith(fontSize: 15, color: c.piedra)),
+                Text(
+                  'Hasta ${maxGrabacion.inMinutes} min',
+                  style: letra.bodySmall!.copyWith(fontSize: 15, color: c.piedra),
+                ),
               ],
             ),
             if ((grabando || estado == EstadoGrabador.pausa) && segundos >= maxGrabacion.inSeconds - 60)
@@ -576,7 +579,7 @@ class GrabadorVista extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 error!,
-                style: letra.bodySmall!.copyWith(color: c.carmin, fontWeight: FontWeight.w700),
+                style: letra.bodySmall!.copyWith(color: c.peligro, fontWeight: FontWeight.w700),
               ),
             ],
           ],
@@ -597,21 +600,21 @@ class GrabadorVista extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: c.azulejo,
-          border: Border.all(color: c.carmin, width: 2),
-          borderRadius: BorderRadius.circular(2),
+          color: c.superficie,
+          border: Border.all(color: c.peligro, width: 2),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(LucideIcons.micOff, size: 24, color: c.carmin),
+                Icon(LucideIcons.micOff, size: 24, color: c.peligro),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'No podemos usar el micrófono',
-                    style: letra.bodyMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w800, color: c.carmin),
+                    style: letra.bodyMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w800, color: c.peligro),
                   ),
                 ),
               ],
@@ -691,18 +694,18 @@ class _BotonGrabar extends StatelessWidget {
       onPressed: onPressed,
       etiqueta: 'Empezar a grabar',
       radio: 48,
-      color: c.carmin,
-      borde: c.carmin,
-      sombra: BoxShadow(color: c.sombraBoton, offset: const Offset(3, 3)),
+      color: c.peligro,
+      borde: c.peligro,
+      sombra: BoxShadow(color: c.sombraBoton, offset: const Offset(0, 2), blurRadius: 8),
       minimo: const Size(96, 96),
       child: Container(
         width: 88,
         height: 88,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: c.azulejo, width: 4),
+          border: Border.all(color: c.superficie, width: 4),
         ),
-        child: Icon(LucideIcons.mic, size: 40, color: c.sobreCarmin),
+        child: Icon(LucideIcons.mic, size: 40, color: c.sobrePeligro),
       ),
     );
   }
@@ -721,7 +724,7 @@ class _Medidor extends StatelessWidget {
     return SizedBox(
       height: 56,
       child: CustomPaint(
-        painter: _BarrasVoz(niveles: List.of(niveles), color: activo ? c.anil : c.filete),
+        painter: _BarrasVoz(niveles: List.of(niveles), color: activo ? c.acento : c.filete),
       ),
     );
   }
@@ -747,7 +750,7 @@ class _BarrasVoz extends CustomPainter {
       final alto = niveles.isEmpty ? 6.0 : 8 + 44 * nivel;
       final x = inicio + i * (ancho + hueco);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(x, (size.height - alto) / 2, ancho, alto), const Radius.circular(2)),
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, (size.height - alto) / 2, ancho, alto), const Radius.circular(14)),
         pincel,
       );
     }

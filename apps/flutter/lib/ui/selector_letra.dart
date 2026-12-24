@@ -43,9 +43,9 @@ class SelectorLetra extends StatelessWidget {
                     key: Key('letra-${tamano.name}'),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     decoration: BoxDecoration(
-                      color: tamano == actual ? c.anilVelo : c.azulejo,
-                      border: Border.all(color: tamano == actual ? c.anil : c.filete, width: 2),
-                      borderRadius: BorderRadius.circular(2),
+                      color: tamano == actual ? c.acentoVelo : c.superficie,
+                      border: Border.all(color: tamano == actual ? c.acento : c.filete, width: 2),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: Row(
                       children: [
@@ -54,15 +54,15 @@ class SelectorLetra extends StatelessWidget {
                           height: 28,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: c.azulejo,
+                            color: c.superficie,
                             shape: BoxShape.circle,
-                            border: Border.all(color: c.tinta, width: 2),
+                            border: Border.all(color: c.borde, width: 1.5),
                           ),
                           child: tamano == actual
                               ? Container(
                                   width: 14,
                                   height: 14,
-                                  decoration: BoxDecoration(color: c.anil, shape: BoxShape.circle),
+                                  decoration: BoxDecoration(color: c.acento, shape: BoxShape.circle),
                                 )
                               : null,
                         ),

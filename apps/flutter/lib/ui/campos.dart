@@ -20,13 +20,13 @@ class MensajeError extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Icon(LucideIcons.circleAlert, size: 20, color: c.carmin),
+            child: Icon(LucideIcons.circleAlert, size: 20, color: c.peligro),
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               texto,
-              style: Theme.of(context).textTheme.bodySmall!.copyWith(color: c.carmin, fontWeight: FontWeight.w700),
+              style: Theme.of(context).textTheme.bodySmall!.copyWith(color: c.peligro, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -85,7 +85,7 @@ class CampoTexto extends StatelessWidget {
     final texto = Theme.of(context).textTheme;
     final hayError = error != null && error!.isNotEmpty;
     OutlineInputBorder borde(Color color, double ancho) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(2),
+      borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: color, width: ancho),
     );
     return Column(
@@ -133,17 +133,17 @@ class CampoTexto extends StatelessWidget {
                   maxLengthEnforcement: MaxLengthEnforcement.enforced,
                   onChanged: onChanged,
                   onSubmitted: onSubmitted,
-                  cursorColor: c.anilHondo,
+                  cursorColor: c.acentoHondo,
                   style: texto.bodyMedium!.copyWith(color: c.tinta),
                   decoration: InputDecoration(
                     filled: true,
-                    fillColor: habilitado ? c.azulejo : c.ficha,
+                    fillColor: habilitado ? c.superficie : c.ficha,
                     isDense: true,
                     counterText: '',
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    enabledBorder: borde(hayError ? c.carmin : c.tinta, 2),
+                    enabledBorder: borde(hayError ? c.peligro : c.borde, 1.5),
                     disabledBorder: borde(c.filete, 2),
-                    focusedBorder: borde(hayError ? c.carmin : c.anilHondo, 3),
+                    focusedBorder: borde(hayError ? c.peligro : c.acentoHondo, 3),
                   ),
                 ),
               ),
@@ -227,11 +227,11 @@ class Casilla extends StatelessWidget {
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: marcada ? c.anil : c.azulejo,
-                        border: Border.all(color: hayError ? c.carmin : c.tinta, width: 2),
-                        borderRadius: BorderRadius.circular(2),
+                        color: marcada ? c.acento : c.superficie,
+                        border: Border.all(color: hayError ? c.peligro : c.borde, width: 2),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      child: marcada ? Icon(LucideIcons.check, size: 20, color: c.sobreAnil) : null,
+                      child: marcada ? Icon(LucideIcons.check, size: 20, color: c.sobreAcento) : null,
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -294,9 +294,9 @@ class OpcionLicencia extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: elegida ? c.anilVelo : c.azulejo,
-            border: Border.all(color: elegida ? c.anil : c.filete, width: 2),
-            borderRadius: BorderRadius.circular(2),
+            color: elegida ? c.acentoVelo : c.superficie,
+            border: Border.all(color: elegida ? c.acento : c.filete, width: 2),
+            borderRadius: BorderRadius.circular(14),
           ),
           child: ExcludeSemantics(
             child: Row(
@@ -307,15 +307,15 @@ class OpcionLicencia extends StatelessWidget {
                   height: 28,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: c.azulejo,
+                    color: c.superficie,
                     shape: BoxShape.circle,
-                    border: Border.all(color: c.tinta, width: 2),
+                    border: Border.all(color: c.borde, width: 1.5),
                   ),
                   child: elegida
                       ? Container(
                           width: 14,
                           height: 14,
-                          decoration: BoxDecoration(color: c.anil, shape: BoxShape.circle),
+                          decoration: BoxDecoration(color: c.acento, shape: BoxShape.circle),
                         )
                       : null,
                 ),

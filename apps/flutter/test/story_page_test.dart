@@ -8,8 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:voces/api.dart';
 import 'package:voces/avisos_push.dart';
 import 'package:voces/pages/story_page.dart';
+import 'package:voces/story_format.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/reproductor.dart';
 
 import 'apoyo/canal_falso.dart';
@@ -81,28 +83,44 @@ Future<List<String>> _ficha(
 }
 
 void main() {
-  testWidgets('la ficha enseña sus datos a máquina, lo que cuenta y la licencia en llano', (tester) async {
+  testWidgets('la ficha enseña el sitio, quién la contaba, lo que cuenta y la licencia en llano', (tester) async {
     await _ficha(tester);
-    expect(find.text('Nº 0142'), findsOneWidget);
     expect(find.text('La noche que se heló la fuente'), findsOneWidget);
-    for (final dato in ['Lugar', 'Tipo', 'Época', 'Contada por', 'Recogida por']) {
-      expect(find.text(dato), findsOneWidget, reason: dato);
-    }
-    expect(find.text('Años 50'), findsOneWidget);
-    expect(find.text('Carmen Ruiz, abuela'), findsOneWidget);
-    expect(find.text('Lucía Ortega'), findsOneWidget);
+    expect(find.text('Plaza Mayor · Años 50'), findsOneWidget);
+    expect(find.text('Lo cuenta Carmen Ruiz, abuela. Lo guardó Lucía Ortega.'), findsOneWidget);
+    expect(find.text(categoryLabel('anecdota')), findsOneWidget);
     expect(find.text('Por la mañana los críos patinaban en el pilón.'), findsOneWidget);
     expect(find.textContaining('Compartir igual', findRichText: true), findsOneWidget);
-    expect(find.text('Copiar enlace'), findsOneWidget);
-    expect(find.text('Compartir'), findsOneWidget);
+    expect(find.text('Ver en el mapa'), findsOneWidget);
+    expect(find.bySemanticsLabel('Ver en el mapa'), findsWidgets);
+    expect(find.text('Copiar el enlace'), findsOneWidget);
+    expect(find.byTooltip('Volver'), findsOneWidget);
+    expect(find.byTooltip('Compartir'), findsOneWidget);
     expect(find.text('vocesdellugar.org/historia/s1'), findsOneWidget);
-    expect(find.text('Dónde pasó'), findsOneWidget);
     expect(find.text('Herramientas de moderación'), findsNothing);
+  });
+
+  testWidgets('a 360×640 con la letra al doble no se desborda', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _ficha(
+      tester,
+      rol: 'admin',
+      json: _json(status: 'pending_review', deceased: true),
+      ventana: const Size(360, 640),
+      avisos: true,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Publicar en el mapa'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('Volver').hitTestable(), findsOneWidget);
   });
 
   testWidgets('si el narrador falleció lleva el sello del permiso de la familia', (tester) async {
     await _ficha(tester, json: _json(deceased: true));
-    expect(find.text('PERMISO DE LA FAMILIA'), findsOneWidget);
+    expect(find.text('Permiso de la familia'), findsOneWidget);
+    expect(find.textContaining('Lo contaba Carmen Ruiz'), findsOneWidget);
   });
 
   testWidgets('quien modera retira del mapa tras confirmarlo', (tester) async {
@@ -124,7 +142,7 @@ void main() {
       rol: 'admin',
       json: _json(status: 'pending_review'),
     );
-    expect(find.text('EN REVISIÓN'), findsOneWidget);
+    expect(find.text('En revisión'), findsOneWidget);
     await tester.ensureVisible(find.text('Publicar en el mapa'));
     await tester.tap(find.text('Publicar en el mapa'));
     await tester.pumpAndSettle();
@@ -165,14 +183,13 @@ void main() {
     expect(find.text('Guardar la corrección'), findsOneWidget);
   });
 
-  testWidgets('«Esta historia no está» ofrece el mapa y el inicio', (tester) async {
+  testWidgets('«Esta historia no está» ofrece solo ir al mapa', (tester) async {
     await tester.pumpWidget(
       MaterialApp(theme: vdlTheme(VdlColors.claro, Brightness.light), home: const HistoriaNoEsta()),
     );
     expect(find.text('Esta historia no está'), findsOneWidget);
-    expect(find.text('Nº ----'), findsOneWidget);
-    expect(find.text('Abrir el mapa'), findsOneWidget);
-    expect(find.text('Ir al inicio'), findsOneWidget);
+    expect(find.text('Ir al mapa'), findsOneWidget);
+    expect(find.byType(BotonPlaca), findsOneWidget);
   });
 
   group('reproductor', () {

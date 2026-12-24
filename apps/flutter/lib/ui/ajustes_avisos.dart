@@ -11,8 +11,9 @@ import 'package:voces/ui/pedir_avisos.dart';
 import 'package:voces/ui/placa.dart';
 
 /// Radio a la redonda dicho para leer: «2 km», «500 m».
-String radioLegible(int metros) =>
-    metros >= 1000 ? '${(metros / 1000).toStringAsFixed(metros % 1000 == 0 ? 0 : 1).replaceAll('.', ',')} km' : '$metros m';
+String radioLegible(int metros) => metros >= 1000
+    ? '${(metros / 1000).toStringAsFixed(metros % 1000 == 0 ? 0 : 1).replaceAll('.', ',')} km'
+    : '$metros m';
 
 /// Cuenta › Avisos: pedirlos, qué avisos llegan y los sitios vigilados.
 class AjustesAvisos extends StatefulWidget {
@@ -100,9 +101,9 @@ class _AjustesAvisosState extends State<AjustesAvisos> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: c.azulejo,
-        border: Border.all(color: c.tinta, width: 1.5),
-        borderRadius: BorderRadius.circular(2),
+        color: c.superficie,
+        border: Border.all(color: c.borde, width: 1.5),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: ValueListenableBuilder<bool>(
         valueListenable: widget.avisos.activos,

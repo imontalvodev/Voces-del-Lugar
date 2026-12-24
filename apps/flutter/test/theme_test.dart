@@ -1,88 +1,75 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:voces/story_format.dart';
+import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 
-/// Tabla de color de docs/rediseno/SPEC.md: token, claro, oscuro.
-const _tabla = <String, (int, int)>{
-  'cal': (0xFFF5F6F3, 0xFF11141C),
-  'azulejo': (0xFFFFFFFF, 0xFF1A1F2B),
-  'ficha': (0xFFF7F8F4, 0xFF161A24),
-  'tinta': (0xFF1B1F2A, 0xFFE9EBF2),
-  'piedra': (0xFF5A6070, 0xFFA9B0C2),
-  'filete': (0xFFC9CDD6, 0xFF343B4D),
-  'anil': (0xFF2638A8, 0xFF9DAAF2),
-  'anilHondo': (0xFF18246E, 0xFFC3CBF7),
-  'anilVelo': (0xFFE6E9F7, 0xFF252C45),
-  'ocre': (0xFFE0A22B, 0xFFF0B847),
-  'ocreTinta': (0xFF8A5A00, 0xFFF0B847),
-  'carmin': (0xFFA3203A, 0xFFF08A9A),
-  'verde': (0xFF2F6B4F, 0xFF7CC4A0),
-  'sombraBoton': (0xFF18246E, 0xFF05070B),
-  // Del CSS del diseño (.vdl): texto sobre color, sombra de ficha y velo.
-  'sobreAnil': (0xFFFFFFFF, 0xFF11141C),
-  'sobreOcre': (0xFF1B1F2A, 0xFF11141C),
-  'sobreCarmin': (0xFFFFFFFF, 0xFF11141C),
-  'sombra': (0xFFC9CDD6, 0xFF0A0C11),
-  'scrim': (0x9E1B1F2A, 0xB3000000),
-};
-
-Map<String, Color> _tokens(VdlColors c) => {
-      'cal': c.cal,
-      'azulejo': c.azulejo,
-      'ficha': c.ficha,
-      'tinta': c.tinta,
-      'piedra': c.piedra,
-      'filete': c.filete,
-      'anil': c.anil,
-      'anilHondo': c.anilHondo,
-      'anilVelo': c.anilVelo,
-      'ocre': c.ocre,
-      'ocreTinta': c.ocreTinta,
-      'carmin': c.carmin,
-      'verde': c.verde,
-      'sombraBoton': c.sombraBoton,
-      'sobreAnil': c.sobreAnil,
-      'sobreOcre': c.sobreOcre,
-      'sobreCarmin': c.sobreCarmin,
-      'sombra': c.sombra,
-      'scrim': c.scrim,
-    };
+double _contraste(Color a, Color b) {
+  final (x, y) = (a.computeLuminance(), b.computeLuminance());
+  return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
+}
 
 void main() {
-  test('los colores claros coinciden con la tabla del diseño', () {
-    final claro = _tokens(VdlColors.claro);
-    for (final MapEntry(key: token, value: (hex, _)) in _tabla.entries) {
-      expect(claro[token], Color(hex), reason: token);
-    }
+  for (final (nombre, c, b) in [
+    ('claro', VdlColors.claro, Brightness.light),
+    ('oscuro', VdlColors.oscuro, Brightness.dark),
+  ]) {
+    test('en $nombre todo el texto se lee (AA, 4,5:1)', () {
+      final parejas = {
+        for (final fondo in [c.fondo, c.superficie, c.ficha])
+          for (final (n, tinta) in [
+            ('tinta', c.tinta),
+            ('piedra', c.piedra),
+            ('acento', c.acento),
+            ('peligro', c.peligro),
+          ])
+            '$n sobre $fondo': (tinta, fondo),
+        'sobreAcento': (c.sobreAcento, c.acento),
+        'sobreOcre': (c.sobreOcre, c.ocre),
+        'sobrePeligro': (c.sobrePeligro, c.peligro),
+        'ocreTinta': (c.ocreTinta, c.superficie),
+        'verde': (c.verde, c.superficie),
+        'botón secundario': (c.tinta, c.filete),
+        'acento en velo': (c.acentoHondo, c.acentoVelo),
+        for (final tipo in storyCategories) ...{
+          'chincheta $tipo': (Colors.white, TipoVisual.de(tipo).relleno),
+          'texto $tipo': (TipoVisual.de(tipo).texto(b), c.superficie),
+        },
+      };
+      for (final MapEntry(:key, :value) in parejas.entries) {
+        expect(_contraste(value.$1, value.$2), greaterThanOrEqualTo(4.5), reason: key);
+      }
+    });
+
+    test('en $nombre los bordes de los campos se distinguen (3:1)', () {
+      expect(_contraste(c.borde, c.superficie), greaterThanOrEqualTo(3));
+    });
+  }
+
+  test('cada tipo de historia tiene su propio dibujo', () {
+    expect(storyCategories.map((t) => TipoVisual.de(t).icono).toSet(), hasLength(storyCategories.length));
   });
 
-  test('los colores oscuros coinciden con la tabla del diseño', () {
-    final oscuro = _tokens(VdlColors.oscuro);
-    for (final MapEntry(key: token, value: (_, hex)) in _tabla.entries) {
-      expect(oscuro[token], Color(hex), reason: token);
-    }
-  });
-
-  for (final (nombre, c, b, sobre) in [
-    ('claro', VdlColors.claro, Brightness.light, const Color(0xFFFFFFFF)),
-    ('oscuro', VdlColors.oscuro, Brightness.dark, VdlColors.oscuro.cal),
+  for (final (nombre, c, b) in [
+    ('claro', VdlColors.claro, Brightness.light),
+    ('oscuro', VdlColors.oscuro, Brightness.dark),
   ]) {
     test('el ColorScheme $nombre sale de los tokens', () {
       final theme = vdlTheme(c, b);
       final scheme = theme.colorScheme;
       expect(scheme.brightness, b);
-      expect(scheme.primary, c.anil);
-      expect(scheme.onPrimary, sobre);
+      expect(scheme.primary, c.acento);
+      expect(scheme.onPrimary, c.sobreAcento);
       expect(scheme.secondary, c.ocre);
-      expect(scheme.error, c.carmin);
-      expect(scheme.onError, sobre);
-      expect(scheme.surface, c.azulejo);
+      expect(scheme.error, c.peligro);
+      expect(scheme.onError, c.sobrePeligro);
+      expect(scheme.surface, c.superficie);
       expect(scheme.onSurface, c.tinta);
       expect(scheme.surfaceContainerHighest, c.ficha);
-      expect(scheme.outline, c.tinta);
+      expect(scheme.outline, c.borde);
       expect(scheme.outlineVariant, c.filete);
-      expect(theme.scaffoldBackgroundColor, c.cal);
+      expect(theme.scaffoldBackgroundColor, c.fondo);
       expect(theme.extension<VdlColors>(), c);
       expect(theme.splashFactory, NoSplash.splashFactory);
     });
@@ -118,14 +105,10 @@ void main() {
     expect(leidos, VdlColors.oscuro);
   });
 
-  test('la sombra de placa es sólida', () {
+  test('la sombra de lo que flota es suave y cae hacia abajo', () {
     final sombra = sombraPlaca(VdlColors.claro, 3);
-    expect(sombra.blurRadius, 0);
-    expect(sombra.offset, const Offset(3, 3));
+    expect(sombra.blurRadius, greaterThan(0));
+    expect(sombra.offset, const Offset(0, 3));
     expect(sombra.color, VdlColors.claro.sombraBoton);
-  });
-
-  test('la letra de registro es Courier Prime', () {
-    expect(registro.fontFamily, 'CourierPrime');
   });
 }

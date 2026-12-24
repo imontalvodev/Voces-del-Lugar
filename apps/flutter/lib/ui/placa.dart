@@ -144,7 +144,7 @@ class _AnilloFoco extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
-        ..color = c.anilHondo,
+        ..color = c.acentoHondo,
     );
   }
 
@@ -196,10 +196,10 @@ class BotonPlaca extends StatelessWidget {
     final (fondo, texto, borde, sombra) = !activo
         ? (c.filete, c.piedra, c.filete, false)
         : switch (variante) {
-            VarianteBoton.principal => (c.anil, c.sobreAnil, c.anil, true),
-            VarianteBoton.secundario => (c.azulejo, c.anil, c.anil, true),
-            VarianteBoton.peligro => (c.carmin, c.sobreCarmin, c.carmin, true),
-            VarianteBoton.peligroBorde => (c.azulejo, c.carmin, c.carmin, false),
+            VarianteBoton.principal => (c.acento, c.sobreAcento, c.acento, false),
+            VarianteBoton.secundario => (c.filete, c.tinta, c.filete, false),
+            VarianteBoton.peligro => (c.peligro, c.sobrePeligro, c.peligro, false),
+            VarianteBoton.peligroBorde => (c.superficie, c.peligro, c.peligro, false),
           };
     final icon = cargando != null ? LucideIcons.hourglass : icono;
     final estilo = Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: tamano.letra, height: 1.2, color: texto);
@@ -215,9 +215,10 @@ class BotonPlaca extends StatelessWidget {
     );
     return PlacaPulsable(
       onPressed: activo ? onPressed : null,
+      radio: 30,
       color: fondo,
       borde: borde,
-      sombra: sombra ? BoxShadow(color: c.sombraBoton, offset: const Offset(2, 2)) : null,
+      sombra: sombra ? BoxShadow(color: c.sombraBoton, offset: const Offset(0, 2), blurRadius: 8) : null,
       minimo: Size(expandir ? double.infinity : 48, tamano.alto),
       padding: EdgeInsets.symmetric(horizontal: tamano.padding, vertical: 8),
       child: contenido,
@@ -237,7 +238,7 @@ class EnlaceDiscreto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final tinta = onPressed == null ? c.piedra : (color ?? c.anil);
+    final tinta = onPressed == null ? c.piedra : (color ?? c.acento);
     final estilo = Theme.of(context).textTheme.labelLarge!.copyWith(
       fontSize: 16,
       height: 1.2,
@@ -286,7 +287,7 @@ class BotonCuadrado extends StatelessWidget {
       child: PlacaPulsable(
         onPressed: onPressed,
         etiqueta: etiqueta,
-        color: c.azulejo,
+        color: c.superficie,
         borde: onPressed == null ? c.filete : c.tinta,
         minimo: Size(lado, lado),
         padding: const EdgeInsets.symmetric(horizontal: 8),

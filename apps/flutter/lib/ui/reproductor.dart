@@ -241,8 +241,8 @@ class ReproductorVista extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: c.ficha,
-          border: Border.all(color: c.tinta, width: 1.5),
-          borderRadius: BorderRadius.circular(2),
+          border: Border.all(color: c.borde, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,14 +252,14 @@ class ReproductorVista extends StatelessWidget {
                 PlacaPulsable(
                   onPressed: onAlternar,
                   etiqueta: sonando ? 'Pausar' : 'Escuchar',
-                  color: c.anil,
-                  borde: c.anil,
-                  sombra: BoxShadow(color: c.sombraBoton, offset: const Offset(2, 2)),
+                  color: c.acento,
+                  borde: c.acento,
+                  sombra: BoxShadow(color: c.sombraBoton, offset: const Offset(0, 2), blurRadius: 8),
                   minimo: const Size(64, 64),
                   child: Icon(
                     cargando ? LucideIcons.hourglass : (sonando ? LucideIcons.pause : LucideIcons.play),
                     size: 30,
-                    color: c.sobreAnil,
+                    color: c.sobreAcento,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -362,12 +362,12 @@ class _Barra extends StatelessWidget {
                 children: [
                   Container(
                     height: 8,
-                    decoration: BoxDecoration(color: c.filete, borderRadius: BorderRadius.circular(4)),
+                    decoration: BoxDecoration(color: c.filete, borderRadius: BorderRadius.circular(16)),
                   ),
                   Container(
                     width: ancho * fraccion,
                     height: 8,
-                    decoration: BoxDecoration(color: c.anil, borderRadius: BorderRadius.circular(4)),
+                    decoration: BoxDecoration(color: c.acento, borderRadius: BorderRadius.circular(16)),
                   ),
                   Positioned(
                     left: ancho * fraccion - 11,
@@ -375,9 +375,9 @@ class _Barra extends StatelessWidget {
                       width: 22,
                       height: 22,
                       decoration: BoxDecoration(
-                        color: c.azulejo,
+                        color: c.superficie,
                         shape: BoxShape.circle,
-                        border: Border.all(color: c.anil, width: 3),
+                        border: Border.all(color: c.acento, width: 3),
                       ),
                     ),
                   ),

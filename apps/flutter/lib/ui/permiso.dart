@@ -36,8 +36,8 @@ class _Explicacion extends StatelessWidget {
     final letra = Theme.of(context).textTheme;
     return Container(
       decoration: BoxDecoration(
-        color: c.azulejo,
-        border: Border(top: BorderSide(color: c.anil, width: 2)),
+        color: c.superficie,
+        border: Border(top: BorderSide(color: c.filete)),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
       ),
       child: SafeArea(
@@ -55,13 +55,13 @@ class _Explicacion extends StatelessWidget {
                   height: 64,
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
-                    border: Border.all(color: c.anil, width: 2),
-                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: c.acento, width: 2),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Container(
-                    decoration: BoxDecoration(border: Border.all(color: c.anil)),
+                    decoration: BoxDecoration(border: Border.all(color: c.acento)),
                     alignment: Alignment.center,
-                    child: Icon(icono, size: 30, color: c.anil),
+                    child: Icon(icono, size: 30, color: c.acento),
                   ),
                 ),
               ),
@@ -72,7 +72,9 @@ class _Explicacion extends StatelessWidget {
               const SizedBox(height: 18),
               BotonPlaca(etiqueta: 'Continuar', expandir: true, onPressed: () => Navigator.pop(context, true)),
               const SizedBox(height: 10),
-              Center(child: EnlaceDiscreto(etiqueta: 'Ahora no', onPressed: () => Navigator.pop(context, false))),
+              Center(
+                child: EnlaceDiscreto(etiqueta: 'Ahora no', onPressed: () => Navigator.pop(context, false)),
+              ),
             ],
           ),
         ),

@@ -11,8 +11,6 @@ import 'package:voces/pages/account_page.dart';
 import 'package:voces/pages/bienvenida_page.dart';
 import 'package:voces/pages/contar_page.dart';
 import 'package:voces/pages/entrar_page.dart';
-import 'package:voces/navegacion.dart';
-import 'package:voces/pages/home_page.dart';
 import 'package:voces/pages/map_page.dart';
 import 'package:voces/pages/revisar_page.dart';
 import 'package:voces/pages/story_page.dart';
@@ -46,7 +44,8 @@ VocesApi _api({String? rol}) {
   final api = VocesApi(
     client: MockClient((request) async {
       final ruta = request.url.path;
-      if (ruta.endsWith('/push/prefs')) return http.Response(jsonEncode({'notify_own': true, 'notify_review': true}), 200);
+      if (ruta.endsWith('/push/prefs'))
+        return http.Response(jsonEncode({'notify_own': true, 'notify_review': true}), 200);
       if (ruta.endsWith('/push/places')) {
         return http.Response(
           jsonEncode([
@@ -70,7 +69,6 @@ VocesApi _api({String? rol}) {
 /// Cada pantalla, con su API de prueba.
 final _pantallas = <String, Widget Function()>{
   'Bienvenida': () => BienvenidaPage(letra: PreferenciaLetra(TamanoLetra.normal), onEmpezar: () {}),
-  'Inicio': () => HomePage(api: _api(), onLeaveStory: () {}, onOpenMap: () {}),
   'Ficha': () => StoryPage(story: StoryPin.fromJson(_historia('a', 'published')), conTeselas: false),
   'Ficha en revisión': () {
     final api = _api(rol: 'curator');
@@ -90,29 +88,33 @@ final _pantallas = <String, Widget Function()>{
   'Mapa': () => MapPage(
     api: _api(),
     conTeselas: false,
+    onCuenta: () {},
     onLeaveStory: (_, [_]) {},
     permiso: () async => 'denied',
     abrirAjustes: () async {},
     locate: ({bool ask = true}) async => null,
   ),
-  'Barra de secciones': () => Armazon(
-    seccion: Seccion.inicio,
-    moderador: true,
-    onSeccion: (_) {},
-    paginas: {for (final s in Seccion.values) s: Center(child: Text('Página ${s.name}'))},
-  ),
   'Avisos sin pedir': () {
     final api = _api(rol: 'contributor');
-    return SingleChildScrollView(child: AjustesAvisos(api: api, avisos: AvisosPush(api: api, canal: CanalFalso())));
+    return SingleChildScrollView(
+      child: AjustesAvisos(
+        api: api,
+        avisos: AvisosPush(api: api, canal: CanalFalso()),
+      ),
+    );
   },
   'Avisos': () {
     final api = _api(rol: 'curator');
     final avisos = AvisosPush(api: api, canal: CanalFalso())..activos.value = true;
-    return SingleChildScrollView(child: AjustesAvisos(api: api, avisos: avisos));
+    return SingleChildScrollView(
+      child: AjustesAvisos(api: api, avisos: avisos),
+    );
   },
   '¿Te avisamos?': () {
     final api = _api(rol: 'contributor');
-    return PreguntaAvisos(avisos: AvisosPush(api: api, canal: CanalFalso()));
+    return PreguntaAvisos(
+      avisos: AvisosPush(api: api, canal: CanalFalso()),
+    );
   },
   'Contar': () {
     final api = _api(rol: 'contributor');
@@ -185,11 +187,17 @@ void main() {
     });
   }
 
-  testWidgets('la ficha se lee en orden: volver, número, título y datos', (tester) async {
+  testWidgets('la ficha se lee en orden: volver, título, sitio y quién la cuenta', (tester) async {
     final semantica = tester.ensureSemantics();
     await _montar(tester, _pantallas['Ficha']!(), oscuro: false);
     final leido = lectura(tester);
-    final orden = ['Volver', 'Nº 0142', 'La noche que se heló la fuente', 'Lugar', 'Plaza Mayor', 'Compartir'];
+    final orden = [
+      'Volver',
+      'Compartir',
+      'La noche que se heló la fuente',
+      'Plaza Mayor · Años 50',
+      'Lo cuenta Carmen Ruiz, abuela. Lo guardó Lucía Ortega.',
+    ];
     final posiciones = [for (final t in orden) leido.indexOf(t)];
     expect(posiciones, everyElement(isNonNegative), reason: '$leido');
     expect([...posiciones]..sort(), posiciones, reason: '$leido');

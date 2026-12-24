@@ -42,7 +42,12 @@ void main() {
     expect(avisos.activos.value, isTrue);
     final alta = peticiones.last;
     expect('${alta.method} ${alta.url.path}', 'PUT /api/v1/push/devices');
-    expect(jsonDecode(alta.body), {'platform': 'webpush', 'endpoint': movilFalso.endpoint, 'p256dh': 'BCV', 'auth': 'BTB'});
+    expect(jsonDecode(alta.body), {
+      'platform': 'webpush',
+      'endpoint': movilFalso.endpoint,
+      'p256dh': 'BCV',
+      'auth': 'BTB',
+    });
 
     final otraVez = AvisosPush(api: api, canal: CanalFalso());
     await otraVez.iniciar();
@@ -52,7 +57,10 @@ void main() {
   test('sin app de avisos o sin permiso lo dice y no apunta nada', () async {
     for (final resultado in [ResultadoAvisos.sinDistribuidor, ResultadoAvisos.sinPermiso]) {
       final (api, peticiones) = _api();
-      final avisos = AvisosPush(api: api, canal: CanalFalso(resultado: resultado));
+      final avisos = AvisosPush(
+        api: api,
+        canal: CanalFalso(resultado: resultado),
+      );
       await avisos.iniciar();
       expect(await avisos.activar(elegir: _ninguno), resultado);
       expect(avisos.activos.value, isFalse);
@@ -83,7 +91,9 @@ void main() {
     final avisos = AvisosPush(api: api, canal: canal);
     await avisos.iniciar();
     await avisos.activar(elegir: _ninguno);
-    canal.dispositivoNuevo(const DispositivoPush(plataforma: 'webpush', endpoint: 'https://ntfy.sh/upB', p256dh: 'X', auth: 'Y'));
+    canal.dispositivoNuevo(
+      const DispositivoPush(plataforma: 'webpush', endpoint: 'https://ntfy.sh/upB', p256dh: 'X', auth: 'Y'),
+    );
     await pumpEventQueue();
     expect(jsonDecode(peticiones.last.body)['endpoint'], 'https://ntfy.sh/upB');
   });
@@ -109,7 +119,12 @@ void main() {
       ..alAbrir = abiertas.add;
     await avisos.iniciar();
 
-    final aviso = {'kind': 'published', 'story_id': 'h1', 'title': 'Tu historia ya está en el mapa', 'body': '«La fuente» se ha publicado.'};
+    final aviso = {
+      'kind': 'published',
+      'story_id': 'h1',
+      'title': 'Tu historia ya está en el mapa',
+      'body': '«La fuente» se ha publicado.',
+    };
     canal.mensaje(Uint8List.fromList(utf8.encode(jsonEncode(aviso))));
     canal.mensaje(Uint8List.fromList(utf8.encode('esto no es json')));
     await pumpEventQueue();
@@ -145,7 +160,9 @@ void main() {
   test('iOS: el token de APNs es el dispositivo y el toque abre la historia', () async {
     const canalNativo = MethodChannel('voces/apns');
     final llamadas = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(canalNativo, (call) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(canalNativo, (
+      call,
+    ) async {
       llamadas.add(call.method);
       return switch (call.method) {
         'registrar' => 'a1b2' * 16,
@@ -154,17 +171,12 @@ void main() {
       };
     });
     addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(canalNativo, null),
+      () =>
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(canalNativo, null),
     );
     final abiertas = <String>[];
     final canal = CanalApns(canal: canalNativo);
-    await canal.iniciar(
-      activados: false,
-      vapid: null,
-      alDispositivo: (_) {},
-      alMensaje: (_) {},
-      alAbrir: abiertas.add,
-    );
+    await canal.iniciar(activados: false, vapid: null, alDispositivo: (_) {}, alMensaje: (_) {}, alAbrir: abiertas.add);
     expect(abiertas, ['h7']);
     final (resultado, dispositivo) = await canal.activar(vapid: null, elegir: _ninguno);
     expect(resultado, ResultadoAvisos.activados);

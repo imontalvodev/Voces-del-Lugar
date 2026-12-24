@@ -173,11 +173,11 @@ void main() {
     expect(find.bySemanticsLabel('Paso 1 de 4: Sitio'), findsOneWidget);
 
     await _pulsar(tester, 'Siguiente: historia');
-    expect(find.text('Marca en el mapa dónde pasó.'), findsOneWidget);
+    expect(find.text('Acerca el mapa hasta ver la calle.'), findsOneWidget);
     expect(find.text('Escribe el nombre del sitio.'), findsOneWidget);
 
     await _marcarSitio(tester);
-    expect(find.text('Sitio marcado. Si no es ahí, toca otra vez.'), findsOneWidget);
+    expect(find.text('Sitio marcado'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'La fuente');
     await _pulsar(tester, 'Siguiente: historia');
 
@@ -210,7 +210,7 @@ void main() {
     await _pulsar(tester, 'Su familia me ha dado permiso para publicarla');
     await _pulsar(tester, 'Guardar la historia');
     expect(find.text('Gracias. Tu historia está guardada.'), findsOneWidget);
-    expect(find.text('EN REVISIÓN'), findsWidgets);
+    expect(find.text('En revisión'), findsWidgets);
 
     final alta = llamadas.peticiones.single;
     final cuerpo = jsonDecode(alta.body) as Map<String, dynamic>;
@@ -237,6 +237,59 @@ void main() {
     final borrador = await Borrador.cargar();
     expect(borrador!.sitio, 'El lavadero');
     expect(borrador.lat, isNotNull);
+  });
+
+  testWidgets('al arrastrar, el punto guardado es el centro del mapa', (tester) async {
+    await _asistente(tester);
+    await _marcarSitio(tester);
+    LatLng centro() => tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera.center;
+    final antes = centro();
+
+    await tester.drag(find.byType(FlutterMap), const Offset(80, 60));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final borrador = await Borrador.cargar();
+    expect(centro(), isNot(antes));
+    expect(borrador!.lat, closeTo(centro().latitude, 1e-9));
+    expect(borrador.lng, closeTo(centro().longitude, 1e-9));
+  });
+
+  testWidgets('desde demasiado lejos no deja seguir', (tester) async {
+    await _asistente(tester);
+    await _marcarSitio(tester);
+    await tester.enterText(find.byType(TextField).last, 'La fuente');
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.byTooltip('Alejar'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Sitio marcado'), findsNothing);
+
+    await _pulsar(tester, 'Siguiente: historia');
+    expect(find.text('Acerca el mapa hasta ver la calle.'), findsOneWidget);
+    expect(find.text('¿Dónde pasó?'), findsOneWidget);
+  });
+
+  testWidgets('empezarEn guarda el punto exacto', (tester) async {
+    final clave = GlobalKey<ContarPageState>();
+    await _asistente(tester, clave: clave);
+    await clave.currentState!.empezarEn(const LatLng(40.3, -3.6), 'El lavadero');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final borrador = await Borrador.cargar();
+    expect([borrador!.lat, borrador.lng], [40.3, -3.6]);
+  });
+
+  testWidgets('el paso del sitio no desborda en un móvil pequeño con la letra al doble', (tester) async {
+    await _asistente(tester);
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Atrás vuelve al paso anterior y en el primero pregunta antes de salir', (tester) async {
@@ -335,7 +388,7 @@ void main() {
     await _pulsar(tester, 'Guardar la historia');
     expect(find.text('Gracias. Tu historia está guardada.'), findsOneWidget);
     expect(find.text('Ya está en el mapa. Cualquiera puede verla y escucharla.'), findsOneWidget);
-    expect(find.text('PUBLICADA'), findsOneWidget);
+    expect(find.text('Publicada'), findsOneWidget);
     expect(find.text('¿Te avisamos cuando se publique?'), findsNothing);
   });
 
@@ -361,7 +414,9 @@ void main() {
     await _rellenar(tester);
     await _pulsar(tester, 'Guardar la historia');
     expect(
-      find.text('Antes de publicarla la mirará una persona del equipo. Mientras tanto, puedes corregirla desde tu cuenta.'),
+      find.text(
+        'Antes de publicarla la mirará una persona del equipo. Mientras tanto, puedes corregirla desde tu cuenta.',
+      ),
       findsOneWidget,
     );
   });
@@ -383,7 +438,10 @@ void main() {
 
   testWidgets('sin app de avisos explica qué hace falta', (tester) async {
     final llamadas = await _asistente(tester);
-    AvisosPush.instancia = AvisosPush(api: llamadas.api, canal: CanalFalso(resultado: ResultadoAvisos.sinDistribuidor));
+    AvisosPush.instancia = AvisosPush(
+      api: llamadas.api,
+      canal: CanalFalso(resultado: ResultadoAvisos.sinDistribuidor),
+    );
     addTearDown(() => AvisosPush.instancia = null);
     await _rellenar(tester);
     await _pulsar(tester, 'Guardar la historia');

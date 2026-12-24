@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/theme/vdl_colors.dart';
+import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/placa.dart';
 
 enum TonoAviso {
@@ -15,15 +16,15 @@ enum TonoAviso {
 
   Color color(VdlColors c) {
     return switch (this) {
-      info => c.anil,
+      info => c.acento,
       exito => c.verde,
       aviso => c.ocreTinta,
-      error => c.carmin,
+      error => c.peligro,
     };
   }
 }
 
-/// Aviso con borde lateral de color, icono y título. El texto dice qué hacer.
+/// Aviso con borde de color, icono y título. El texto dice qué hacer.
 class Aviso extends StatelessWidget {
   const Aviso({super.key, required this.tono, required this.titulo, this.texto, this.accion});
 
@@ -37,7 +38,6 @@ class Aviso extends StatelessWidget {
     final c = VdlColors.of(context);
     final color = tono.color(c);
     final letra = Theme.of(context).textTheme;
-    final filete = BorderSide(color: c.tinta, width: 1.5);
     return Semantics(
       container: true,
       liveRegion: tono == TonoAviso.error,
@@ -45,13 +45,9 @@ class Aviso extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: c.azulejo,
-          border: Border(
-            top: filete,
-            right: filete,
-            bottom: filete,
-            left: BorderSide(color: color, width: 8),
-          ),
+          color: c.superficie,
+          border: Border.all(color: color, width: 1.5),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,17 +127,22 @@ class _Notificacion extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 6, 10, 6),
       decoration: BoxDecoration(
         color: c.tinta,
-        borderRadius: BorderRadius.circular(4),
-        boxShadow: [BoxShadow(color: c.sombraBoton, offset: const Offset(3, 3))],
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [BoxShadow(color: c.sombraBoton, offset: const Offset(0, 2), blurRadius: 8)],
       ),
       child: Row(
         children: [
-          Icon(error ? LucideIcons.circleAlert : LucideIcons.circleCheck, size: 22, color: c.cal),
+          Icon(error ? LucideIcons.circleAlert : LucideIcons.circleCheck, size: 22, color: c.fondo),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               texto,
-              style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700, color: c.cal, height: 1.35),
+              style: letra.bodyMedium!.copyWith(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: c.fondo,
+                height: 1.35,
+              ),
             ),
           ),
           if (accion != null)
@@ -152,9 +153,9 @@ class _Notificacion extends StatelessWidget {
                 accion!,
                 style: letra.bodySmall!.copyWith(
                   fontWeight: FontWeight.w800,
-                  color: c.cal,
+                  color: c.fondo,
                   decoration: TextDecoration.underline,
-                  decorationColor: c.cal,
+                  decorationColor: c.fondo,
                   decorationThickness: 2,
                 ),
               ),
@@ -234,10 +235,10 @@ class DialogoVdl extends StatelessWidget {
           key: const Key('dialogo'),
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
-            color: c.azulejo,
-            border: Border.all(color: c.tinta, width: 2),
-            borderRadius: BorderRadius.circular(4),
-            boxShadow: [BoxShadow(color: c.sombraBoton, offset: const Offset(6, 6))],
+            color: c.superficie,
+            border: Border.all(color: c.borde, width: 1.5),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [sombraPlaca(c, 6)],
           ),
           child: SingleChildScrollView(
             child: Column(

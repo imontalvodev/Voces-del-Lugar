@@ -3,20 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/api.dart';
 import 'package:voces/story_format.dart';
+import 'package:voces/theme/tipos.dart';
+import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/ficha.dart';
 import 'package:voces/ui/sello.dart';
 
 import 'ayuda.dart';
 
-FichaHistoria _ficha({
-  int? numero = 142,
-  String? audio = '4:12',
-  EstadoSello? sello,
-  bool compacta = false,
-  VoidCallback? onTap,
-}) {
+FichaHistoria _ficha({String? audio = '4:12', EstadoSello? sello, bool compacta = false, VoidCallback? onTap}) {
   return FichaHistoria(
-    numero: numero,
     titulo: 'La noche que se heló la fuente',
     lugar: 'Plaza Mayor',
     categoria: 'anecdota',
@@ -52,20 +47,23 @@ void main() {
     });
   });
 
-  testWidgets('pestaña Nº a máquina, título, lugar, tipo, época, quién la cuenta y audio', (tester) async {
+  testWidgets('título, lugar, tipo, época, quién la cuenta y audio, sin número', (tester) async {
     await montar(tester, SizedBox(width: 760, child: _ficha()));
-    final numero = tester.widget<Text>(find.text('Nº 0142'));
-    expect(numero.style!.fontFamily, 'CourierPrime');
+    expect(find.textContaining('Nº'), findsNothing);
     expect(find.text('La noche que se heló la fuente'), findsOneWidget);
     expect(find.text('Plaza Mayor'), findsOneWidget);
-    expect(find.text('Anécdota'), findsOneWidget);
-    expect(find.text('· Años 50'), findsOneWidget);
-    expect(find.text('Contada por Carmen Ruiz, abuela'), findsOneWidget);
-    expect(find.text('Audio · 4:12'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.audioLines), findsOneWidget);
+    final tipo = tester.widget<Icon>(find.byIcon(TipoVisual.de('anecdota').icono));
+    expect(tipo.color, TipoVisual.de('anecdota').texto(Brightness.light));
+    expect(find.text('Años 50 · Carmen Ruiz, abuela'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.play), findsOneWidget);
+    expect(find.text('4:12'), findsOneWidget);
+    final play = find.byKey(const Key('ficha-play'));
+    expect(tester.getSize(play), const Size(56, 56));
+    expect((tester.widget<Container>(play).decoration as BoxDecoration).color, claro.filete);
   });
 
   testWidgets('la ficha de una historia de la API, con audio sin duración conocida', (tester) async {
+    final semantica = tester.ensureSemantics();
     final h = StoryPin.fromJson({
       'id': 's1',
       'number': 98,
@@ -83,73 +81,78 @@ void main() {
       ],
     });
     await montar(tester, SizedBox(width: 760, child: FichaHistoria.de(h, onTap: () {})));
-    expect(find.text('Nº 0098'), findsOneWidget);
-    expect(find.text('Contada por Julián Ortega, bisabuelo (fallecido)'), findsOneWidget);
-    expect(find.text('· Años 20'), findsOneWidget);
-    expect(find.text('Audio'), findsOneWidget);
+    expect(find.textContaining('Nº'), findsNothing);
+    expect(find.text('Años 20 · Julián Ortega, bisabuelo (fallecido)'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.play), findsOneWidget);
+    expect(find.text('Texto'), findsNothing);
+    final nodo = tester.getSemantics(find.text('La procesión que cambió de calle'));
+    expect(nodo.label, contains('Contada por Julián Ortega, bisabuelo (fallecido). Audio'));
+    semantica.dispose();
   });
 
   testWidgets('sin audio dice «Texto»', (tester) async {
     await montar(tester, SizedBox(width: 760, child: _ficha(audio: null)));
-    expect(find.text('Texto'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.fileText), findsOneWidget);
+    expect(tester.widget<Text>(find.text('Texto')).style!.color, claro.piedra);
+    expect(find.byIcon(LucideIcons.play), findsNothing);
   });
 
-  testWidgets('borde 1,5 de tinta, radio 2 y sombra sólida 3,3', (tester) async {
+  testWidgets('en caja: superficie, radio 18, sombra suave y sin borde', (tester) async {
     await montar(tester, SizedBox(width: 760, child: _ficha()));
     final d = decoracion(tester, find.byType(FichaHistoria));
-    expect((d.border as Border).top, BorderSide(color: claro.tinta, width: 1.5));
-    expect(d.borderRadius, BorderRadius.circular(2));
-    expect(d.boxShadow, [BoxShadow(color: claro.sombra, offset: const Offset(3, 3))]);
-    expect(d.color, claro.azulejo);
+    expect(d.color, claro.superficie);
+    expect(d.border, isNull);
+    expect(d.borderRadius, BorderRadius.circular(18));
+    expect(d.boxShadow, [sombraPlaca(claro)]);
   });
 
-  testWidgets('la pestaña asoma por encima del borde', (tester) async {
-    await montar(tester, SizedBox(width: 760, child: _ficha()));
-    final caja = tester.getRect(find.byKey(const Key('ficha-caja')));
-    final pestana = tester.getRect(find.byKey(const Key('ficha-pestana')));
-    expect(pestana.top, lessThan(caja.top));
-    expect(pestana.bottom, greaterThan(caja.top));
+  testWidgets('compacta: fila sin caja ni lugar, con una línea debajo', (tester) async {
+    await montar(tester, SizedBox(width: 760, child: _ficha(compacta: true)));
+    final d = decoracion(tester, find.byType(FichaHistoria));
+    expect(d.color, isNull);
+    expect(d.boxShadow, isEmpty);
+    expect(find.text('Plaza Mayor'), findsNothing);
+    final linea = tester.widget<Container>(find.byKey(const Key('ficha-linea'))).decoration as BoxDecoration;
+    expect((linea.border as Border).bottom, BorderSide(color: claro.filete));
+    expect(tester.widget<Text>(find.text('La noche que se heló la fuente')).style!.fontSize, 20);
   });
 
   testWidgets('toda la ficha es un solo botón que se lee entero', (tester) async {
     final semantica = tester.ensureSemantics();
     var abierta = 0;
-    await montar(tester, SizedBox(width: 760, child: _ficha(onTap: () => abierta++)));
-    await tester.tap(find.text('Contada por Carmen Ruiz, abuela'));
+    await montar(tester, SizedBox(width: 760, child: _ficha(compacta: true, onTap: () => abierta++)));
+    await tester.tap(find.text('Años 50 · Carmen Ruiz, abuela'));
     expect(abierta, 1);
     final nodo = tester.getSemantics(find.text('La noche que se heló la fuente'));
-    expect(nodo.label, contains('Nº 0142'));
-    expect(nodo.label, contains('La noche que se heló la fuente'));
-    expect(nodo.label, contains('Audio, 4:12'));
+    expect(
+      nodo.label,
+      'La noche que se heló la fuente. Plaza Mayor. Anécdota, Años 50. '
+      'Contada por Carmen Ruiz, abuela. Audio, 4:12',
+    );
     expect(nodo.flagsCollection.isButton, isTrue);
     semantica.dispose();
   });
 
-  testWidgets('con sello lo enseña junto al título', (tester) async {
+  testWidgets('con sello lo enseña encima del título', (tester) async {
     await montar(tester, SizedBox(width: 760, child: _ficha(sello: EstadoSello.enRevision)));
-    expect(find.text('EN REVISIÓN'), findsOneWidget);
-  });
-
-  testWidgets('sin número no hay pestaña', (tester) async {
-    await montar(tester, SizedBox(width: 760, child: _ficha(numero: null)));
-    expect(find.textContaining('Nº'), findsNothing);
-  });
-
-  testWidgets('compacta, el título baja a 19', (tester) async {
-    await montar(tester, SizedBox(width: 760, child: _ficha(compacta: true)));
-    expect(tester.widget<Text>(find.text('La noche que se heló la fuente')).style!.fontSize, 19);
-  });
-
-  testWidgets('en un móvil estrecho y con la letra muy grande no se desborda', (tester) async {
-    await montar(tester, SizedBox(width: 300, child: _ficha(sello: EstadoSello.enRevision)), escala: 1.4);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('con la letra muy grande la pestaña no tapa el título', (tester) async {
-    await montar(tester, SizedBox(width: 380, child: _ficha()), escala: 1.82);
-    final pestana = tester.getRect(find.byKey(const Key('ficha-pestana')));
+    final sello = tester.getRect(find.text('En revisión'));
     final titulo = tester.getRect(find.text('La noche que se heló la fuente'));
-    expect(pestana.bottom, lessThanOrEqualTo(titulo.top));
+    expect(sello.bottom, lessThanOrEqualTo(titulo.top));
+  });
+
+  testWidgets('en un móvil estrecho y con la letra al doble no se desborda', (tester) async {
+    for (final compacta in [true, false]) {
+      for (final audio in ['4:12', null]) {
+        await montar(
+          tester,
+          SizedBox(
+            width: 288,
+            child: _ficha(audio: audio, compacta: compacta, sello: EstadoSello.permisoFamilia),
+          ),
+          escala: 2,
+          ventana: const Size(320, 1000),
+        );
+        expect(tester.takeException(), isNull, reason: 'compacta $compacta, audio $audio');
+      }
+    }
   });
 }

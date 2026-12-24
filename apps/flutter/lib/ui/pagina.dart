@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/theme/vdl_colors.dart';
+import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/placa.dart';
 
@@ -12,7 +13,7 @@ Vdl tamano(BuildContext context) {
   return w < 600 ? Vdl.compacto : (w < 1024 ? Vdl.medio : Vdl.amplio);
 }
 
-/// La marca: una placa con el punto ocre y el nombre.
+/// La marca: una chincheta y el nombre.
 class Marca extends StatelessWidget {
   const Marca({super.key, this.pequena = false});
 
@@ -24,37 +25,18 @@ class Marca extends StatelessWidget {
     return Semantics(
       label: 'Voces del Lugar',
       excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: c.azulejo,
-          border: Border.all(color: c.anil, width: 2),
-          borderRadius: BorderRadius.circular(3),
-        ),
-        child: Container(
-          padding: pequena
-              ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
-              : const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(border: Border.all(color: c.anil)),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(color: c.ocre, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Voces del Lugar',
-                  style: Theme.of(context).textTheme.bodyMedium!
-                      .copyWith(fontSize: pequena ? 16 : 18, height: 1.1, fontWeight: FontWeight.w800, color: c.anil),
-                ),
-              ),
-            ],
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(LucideIcons.mapPin, size: pequena ? 22 : 28, color: c.acento),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              'Voces del Lugar',
+              style: Theme.of(context).textTheme.titleLarge!.copyWith(fontSize: pequena ? 18 : 23, height: 1.1),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -150,8 +132,8 @@ class BarraAcciones extends StatelessWidget {
     final c = VdlColors.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: c.azulejo,
-        border: Border(top: BorderSide(color: c.tinta, width: 2)),
+        color: c.superficie,
+        border: Border(top: BorderSide(color: c.filete)),
       ),
       child: SafeArea(
         top: false,
@@ -218,75 +200,24 @@ class AvisoSesionCaducada extends StatelessWidget {
   }
 }
 
-/// Tarjeta de registro con una pestaña escrita a máquina («Entrada»,
-/// «Cuenta», «Nº 0142») que asoma sobre el borde.
-class TarjetaConPestana extends StatelessWidget {
-  const TarjetaConPestana({super.key, required this.pestana, required this.child, this.padding});
+/// Caja blanca y redondeada para agrupar datos.
+class Tarjeta extends StatelessWidget {
+  const Tarjeta({super.key, required this.child});
 
-  final String pestana;
   final Widget child;
-  final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final amplio = tamano(context) == Vdl.amplio;
-    final filete = BorderSide(color: c.tinta, width: 1.5);
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            width: double.infinity,
-            padding: (padding ?? EdgeInsets.all(amplio ? 32 : 20))
-                .resolve(TextDirection.ltr)
-                .copyWith(
-                  top: arribaConPestana(
-                    context,
-                    (padding ?? EdgeInsets.all(amplio ? 32 : 20)).resolve(TextDirection.ltr).top,
-                  ),
-                ),
-            decoration: BoxDecoration(
-              color: c.azulejo,
-              border: Border.fromBorderSide(filete),
-              borderRadius: BorderRadius.circular(2),
-              boxShadow: [BoxShadow(color: c.sombra, offset: const Offset(4, 4))],
-            ),
-            child: child,
-          ),
-          Positioned(
-            top: -15,
-            left: 16,
-            child: ExcludeSemantics(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-                decoration: BoxDecoration(
-                  color: c.azulejo,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
-                  border: Border(top: filete, left: filete, right: filete),
-                ),
-                child: Text(
-                  pestana,
-                  style: const TextStyle(
-                    fontFamily: 'CourierPrime',
-                    fontSize: 15,
-                    height: 1.6,
-                    fontWeight: FontWeight.w700,
-                  ).copyWith(color: c.tinta),
-                ),
-              ),
-            ),
-          ),
-        ],
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(tamano(context) == Vdl.amplio ? 32 : 20),
+      decoration: BoxDecoration(
+        color: c.superficie,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [sombraPlaca(c)],
       ),
+      child: child,
     );
   }
-}
-
-/// Margen de arriba de una tarjeta con pestaña: la pestaña crece con la
-/// letra y baja por dentro del borde, así que el contenido baja con ella.
-double arribaConPestana(BuildContext context, double base) {
-  final altoPestana = MediaQuery.textScalerOf(context).scale(15) * 1.6 + 3;
-  return altoPestana - 15 + 8 > base ? altoPestana - 15 + 8 : base;
 }

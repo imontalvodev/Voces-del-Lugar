@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,26 +12,36 @@ import 'package:voces/api.dart';
 import 'package:voces/links.dart';
 import 'package:voces/locate.dart';
 import 'package:voces/story_format.dart';
+import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/buscador.dart';
+import 'package:voces/ui/chinchetas.dart';
 import 'package:voces/ui/estados.dart';
 import 'package:voces/ui/ficha.dart';
+import 'package:voces/ui/fondo_mapa.dart';
 import 'package:voces/ui/pagina.dart';
 import 'package:voces/ui/permiso.dart';
 import 'package:voces/ui/placa.dart';
-import 'package:voces/ui/placa_mapa.dart';
-import 'package:voces/ui/teselas.dart';
 
 /// Sin centro guardado ni ubicación, el mapa enseña España entera.
 const _inicioPorDefecto = (centro: LatLng(40.2, -3.7), zoom: 6.0);
+
+const _zoomMaximo = 18.5;
+
+/// Ancho del panel de escritorio más su margen.
+const _panel = 416.0;
+
+/// El zoom a cuartos: las chinchetas solo se recalculan al cambiar de paso.
+double _paso(double zoom) => (zoom * 4).round() / 4;
 
 class MapPage extends StatefulWidget {
   const MapPage({
     super.key,
     required this.api,
     required this.onLeaveStory,
+    required this.onCuenta,
     this.locate = deviceLocation,
     this.permiso = locationPermission,
     this.abrirAjustes = openLocationSettings,
@@ -38,7 +49,10 @@ class MapPage extends StatefulWidget {
   });
 
   final VocesApi api;
-  final void Function(LatLng point, [String? placeName]) onLeaveStory;
+
+  /// Sin punto, «Contar» empieza sin sitio marcado.
+  final void Function(LatLng? point, [String? placeName]) onLeaveStory;
+  final VoidCallback onCuenta;
   final Future<LatLng?> Function({bool ask}) locate;
   final Future<String> Function() permiso;
   final Future<void> Function() abrirAjustes;
@@ -52,6 +66,7 @@ class MapPage extends StatefulWidget {
 
 class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   final _map = MapController();
+  final _hojaKey = GlobalKey();
   late final AnimationController _flight = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
@@ -59,7 +74,11 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   VoidCallback? _flightStep;
   Timer? _debounce;
   List<StoryPin> _stories = [];
+  String? _categoria;
   String? _lugarId;
+
+  /// Sitios de un grupo que no se puede separar, mientras se ve su lista.
+  Set<String>? _grupo;
   LatLng? _pin;
   bool _lista = false;
   bool _ready = false;
@@ -67,9 +86,15 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   bool _sinConexion = false;
   bool _sinUbicacion = false;
   bool _localizando = false;
-  bool _colocando = false;
   int _reloadTicket = 0;
   ({LatLng centro, double zoom})? _inicio;
+  double? _zoomPaso;
+
+  (List<StoryPin>, String?)? _claveLugares;
+  List<StoryPin> _filtradas = [];
+  List<Lugar> _lugaresFiltrados = [];
+  (List<StoryPin>, String?, String?, TextScaler, double)? _claveMarcas;
+  List<Marker> _marcas = [];
 
   /// Cuenta los movimientos de quien mira: si se mueve mientras se espera la
   /// posición, no se le arrastra.
@@ -87,6 +112,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     widget.api.changes.removeListener(reload);
     _debounce?.cancel();
     _flight.dispose();
+    _hojaAbierta.dispose();
     super.dispose();
   }
 
@@ -118,32 +144,33 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     } catch (_) {}
   }
 
-  /// Pide marcar el sitio exacto tocando el mapa (lo usa «Contar»).
-  void beginPlacing() {
-    setState(() {
-      _colocando = true;
-      _lugarId = null;
-      _lista = false;
-    });
-  }
-
-  /// Abre el mapa en un lugar con su vista previa («Ver en el mapa»).
+  /// Abre el mapa en un lugar con sus historias («Ver en el mapa»).
   void mostrarLugar(String lugarId, LatLng punto) {
     _moves++;
     setState(() {
+      // Un filtro puesto podría esconder justo el sitio que se pide.
+      _categoria = null;
       _lugarId = lugarId;
+      _grupo = null;
       _pin = null;
       _lista = false;
-      _colocando = false;
     });
     if (_ready) {
-      _flyTo(punto, 16);
+      _irASitio(punto, 16);
     } else {
       setState(() => _inicio = (centro: punto, zoom: 16));
     }
   }
 
-  List<Lugar> get _lugares => lugaresDe(_stories);
+  List<Lugar> get _lugares {
+    final clave = (_stories, _categoria);
+    if (clave != _claveLugares) {
+      _claveLugares = clave;
+      _filtradas = _categoria == null ? _stories : _stories.where((s) => s.category == _categoria).toList();
+      _lugaresFiltrados = lugaresDe(_filtradas);
+    }
+    return _lugaresFiltrados;
+  }
 
   Lugar? get _lugar => _lugares.where((l) => l.id == _lugarId).firstOrNull;
 
@@ -184,6 +211,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   void _goToPlace(PlaceHit hit) {
     setState(() {
       _lugarId = null;
+      _grupo = null;
       _lista = false;
       _sinUbicacion = false;
     });
@@ -269,22 +297,87 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
       ..forward(from: 0).whenComplete(_scheduleReload);
   }
 
+  /// Vuela a un sitio dejándolo en el centro de la parte del mapa que se ve.
+  void _irASitio(LatLng punto, double zoom) {
+    // La hoja se mide cuando ya enseña el sitio elegido.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_ready) return;
+      final tapado = tamano(context) == Vdl.amplio
+          ? const Offset(-_panel / 2, 0)
+          : Offset(0, (_hojaKey.currentContext?.size?.height ?? MediaQuery.sizeOf(context).height * 0.3) / 2);
+      final centro = _map.camera.projectAtZoom(punto, zoom);
+      _flyTo(_map.camera.unprojectAtZoom(centro + tapado, zoom), zoom);
+    });
+  }
+
   void _elegirLugar(Lugar lugar) {
     _moves++;
     setState(() {
       _lugarId = lugar.id;
+      _grupo = null;
       _pin = null;
       _lista = false;
-      _colocando = false;
     });
-    final zoom = math.max(_map.camera.zoom, 15.0);
-    var target = lugar.punto;
-    if (tamano(context) != Vdl.amplio) {
-      // La hoja tapa el pie: el centro baja para que la placa quede arriba.
-      final projected = _map.camera.projectAtZoom(target, zoom);
-      target = _map.camera.unprojectAtZoom(projected.translate(0, MediaQuery.sizeOf(context).height * 0.15), zoom);
-    }
-    _flyTo(target, zoom);
+    _irASitio(lugar.punto, math.max(_map.camera.zoom, 15.0));
+  }
+
+  void _tocarGrupo(Grupo grupo) {
+    _moves++;
+    const crs = Epsg3857();
+    final puntos = [for (final l in grupo.lugares) l.punto];
+    final pixeles = [for (final p in puntos) crs.latLngToOffset(p, _zoomMaximo)];
+    final separable = pixeles.any((a) => pixeles.any((b) => (a - b).distance > 46));
+    setState(() {
+      _lugarId = null;
+      _pin = null;
+      _lista = !separable;
+      _grupo = separable ? null : {for (final l in grupo.lugares) l.id};
+    });
+    if (!separable) return;
+    final ventana = MediaQuery.sizeOf(context);
+    final encaje = CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(puntos),
+      padding: tamano(context) == Vdl.amplio
+          ? EdgeInsets.fromLTRB(_panel + 80, ventana.height * 0.15, 100, ventana.height * 0.15)
+          : EdgeInsets.symmetric(horizontal: ventana.width * 0.15, vertical: ventana.height * 0.25),
+      maxZoom: _zoomMaximo,
+    ).fit(_map.camera);
+    _flyTo(encaje.center, math.max(encaje.zoom, _map.camera.zoom));
+  }
+
+  void _filtrar(String categoria) => setState(() {
+    _categoria = _categoria == categoria ? null : categoria;
+    _lugarId = null;
+    if (_grupo != null) _lista = false;
+    _grupo = null;
+  });
+
+  void _abrirLista() => setState(() {
+    _lista = true;
+    _grupo = null;
+  });
+
+  void _cerrarLista() => setState(() {
+    _lista = false;
+    _grupo = null;
+  });
+
+  final _hojaAbierta = ValueNotifier(false);
+
+  /// Si hay algo abierto sobre el mapa que el botón de atrás deba cerrar antes.
+  ValueListenable<bool> get hojaAbierta => _hojaAbierta;
+
+  void cerrarHoja() => setState(() {
+    _lugarId = null;
+    _grupo = null;
+    _pin = null;
+    _lista = false;
+  });
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _hojaAbierta.value = _lugarId != null || _grupo != null || _pin != null || _lista;
   }
 
   void _tocarMapa(LatLng point) {
@@ -292,20 +385,24 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     if (_lugarId != null || _lista) {
       setState(() {
         _lugarId = null;
+        _grupo = null;
         _lista = false;
       });
       return;
     }
-    setState(() {
-      _pin = point;
-      _colocando = false;
-    });
+    setState(() => _pin = point);
   }
 
   void _zoom(double delta) {
     _moves++;
     final camera = _map.camera;
     _flyTo(camera.center, (camera.zoom + delta).clamp(3.0, 18.0));
+  }
+
+  void _contarCentro() {
+    final camara = _ready ? _map.camera : null;
+    // De lejos, el centro no señala ningún sitio.
+    widget.onLeaveStory(camara != null && camara.zoom >= 15 ? camara.center : null);
   }
 
   void _contarAqui() {
@@ -316,163 +413,118 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
 
   void _cancelarPin() => setState(() => _pin = null);
 
+  void _alMover(double zoom) {
+    final paso = _paso(zoom);
+    if (paso == _zoomPaso) return;
+    // El mapa también avisa mientras se compone la pantalla.
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _zoomPaso = paso);
+      });
+    } else {
+      setState(() => _zoomPaso = paso);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_inicio == null) return const Center(child: Cargando(texto: 'Cargando el mapa…', bloques: 0));
-    return tamano(context) == Vdl.amplio ? _amplio(context) : _compacto(context);
-  }
-
-  // ---- Móvil y tableta: mapa a pantalla completa con cabecera y hoja ----
-
-  Widget _compacto(BuildContext context) {
-    final c = VdlColors.of(context);
+    final amplio = tamano(context) == Vdl.amplio;
     return Stack(
       children: [
+        // El mapa va siempre primero para que no se rehaga al cambiar de ancho.
         Positioned.fill(child: _lienzo()),
-        if (_cargando && _stories.isEmpty) const Center(child: _Cartel('Cargando el mapa…')),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: c.cal,
-                  border: Border(bottom: BorderSide(color: c.anil, width: 2)),
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(child: _buscador()),
-                              const SizedBox(width: 8),
-                              _BotonAqui(localizando: _localizando, onPressed: _aqui),
-                            ],
-                          ),
-                        ),
-                        ..._avisos(context),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 12, 16, 0),
-                  child: _Zoom(onZoom: _zoom),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Align(alignment: Alignment.centerRight, child: _Atribucion()),
-              _hoja(context),
-            ],
-          ),
-        ),
+        if (amplio) ..._amplio(context) else ..._compacto(context),
       ],
     );
   }
 
-  Widget _hoja(BuildContext context) {
-    final c = VdlColors.of(context);
-    final lugar = _lugar;
-    final alto = MediaQuery.sizeOf(context).height;
-    Widget contenido;
-    if (_lista) {
-      final historias = lugar?.historias ?? _stories;
-      contenido = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text.rich(
-                    TextSpan(
-                      text: '${lugar?.nombre ?? 'En esta vista'} ',
-                      children: [TextSpan(text: '· ${historias.length}', style: registro.copyWith(fontSize: 19))],
-                    ),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+  // ---- Móvil y tableta: mapa a pantalla completa, buscador arriba y hoja ----
+
+  List<Widget> _compacto(BuildContext context) {
+    final botones = !_lista && _lugar == null && _pin == null;
+    return [
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!_lista && MediaQuery.accessibleNavigationOf(context))
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 14, bottom: 10),
+                  child: _Zoom(onZoom: _zoom),
                 ),
               ),
-              BotonCuadrado(
-                etiqueta: 'Cerrar la lista',
-                icono: LucideIcons.chevronDown,
-                onPressed: () => setState(() => _lista = false),
+            if (botones)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Align(alignment: Alignment.centerLeft, child: _contar()),
+                    ),
+                    const SizedBox(width: 12),
+                    _irADondeEstoy(),
+                  ],
+                ),
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 8, top: 4, right: 4),
-              children: [
-                for (final h in historias)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: FichaHistoria.de(h, compacta: true, onTap: () => openStory(context, h)),
-                  ),
-              ],
+            const Align(alignment: Alignment.centerRight, child: AtribucionMapa()),
+            _hoja(context),
+          ],
+        ),
+      ),
+      // Encima de la hoja, para que los lugares encontrados no queden tapados.
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [_buscador(), const SizedBox(height: 10), _filtros(context, enFila: true), ..._avisos(context)],
             ),
           ),
-        ],
-      );
-    } else if (lugar != null) {
-      contenido = _VistaPrevia(lugar: lugar, onLista: () => setState(() => _lista = true));
+        ),
+      ),
+    ];
+  }
+
+  Widget _hoja(BuildContext context) {
+    final c = VdlColors.of(context);
+    final alto = MediaQuery.sizeOf(context).height;
+    final lugar = _lugar;
+    final Widget contenido;
+    var maximo = 0.6;
+    var conDesplazamiento = false;
+    if (lugar != null) {
+      contenido = _sitio(context, lugar, amplio: false);
+      maximo = 0.85;
+    } else if (_lista) {
+      contenido = _listado(context, amplio: false);
+      maximo = 0.7;
     } else if (_pin != null) {
       contenido = _SitioNuevo(onContar: _contarAqui, onCancelar: _cancelarPin);
-    } else if (_cargando) {
-      contenido = Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Text(
-          'Buscando historias en esta zona…',
-          style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w700, color: c.piedra),
-        ),
-      );
+      conDesplazamiento = true;
     } else {
+      conDesplazamiento = true;
       contenido = PlacaPulsable(
-        onPressed: () => setState(() => _lista = true),
+        onPressed: _abrirLista,
         hunde: false,
         minimo: const Size(48, 56),
         alineacion: Alignment.centerLeft,
         child: Row(
           children: [
-            Expanded(
-              child: Text.rich(
-                TextSpan(
-                  text: 'En esta vista ',
-                  children: [TextSpan(text: '· ${_stories.length}', style: registro.copyWith(fontSize: 18))],
-                ),
-                style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w800),
-              ),
-            ),
-            Text(
-              'Ver la lista',
-              style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w800, color: c.anil),
-            ),
-            const SizedBox(width: 4),
-            Icon(LucideIcons.chevronUp, size: 22, color: c.anil),
+            Expanded(child: Text(_titular(), style: Theme.of(context).textTheme.titleMedium)),
+            const SizedBox(width: 8),
+            Icon(LucideIcons.chevronUp, size: 22, color: c.acento),
           ],
         ),
       );
@@ -482,11 +534,12 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
       // lo mismo se puede hacer con sus botones.
       onVerticalDragEnd: (detalles) {
         final v = detalles.primaryVelocity ?? 0;
-        if (v < -200 && !_lista) setState(() => _lista = true);
+        if (v < -200 && !_lista && lugar == null && _pin == null) _abrirLista();
         if (v > 200) {
           setState(() {
             if (_lista) {
               _lista = false;
+              _grupo = null;
             } else {
               _lugarId = null;
               _pin = null;
@@ -495,11 +548,11 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
         }
       },
       child: Container(
-        constraints: BoxConstraints(maxHeight: _lista ? alto * 0.78 : alto * 0.6),
+        constraints: BoxConstraints(maxHeight: alto * maximo),
         decoration: BoxDecoration(
-          color: c.azulejo,
-          border: Border(top: BorderSide(color: c.anil, width: 2)),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+          color: c.superficie,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          boxShadow: [sombraPlaca(c, 3)],
         ),
         child: SafeArea(
           top: false,
@@ -508,6 +561,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
             curve: curvaVdl,
             alignment: Alignment.bottomCenter,
             child: Column(
+              key: _hojaKey,
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -516,13 +570,13 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
                     width: 48,
                     height: 5,
                     margin: const EdgeInsets.only(top: 8),
-                    decoration: BoxDecoration(color: c.filete, borderRadius: BorderRadius.circular(3)),
+                    decoration: BoxDecoration(color: c.filete, borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
                 Flexible(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                    child: _lista ? contenido : SingleChildScrollView(child: contenido),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: conDesplazamiento ? SingleChildScrollView(child: contenido) : contenido,
                   ),
                 ),
               ],
@@ -533,96 +587,237 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     );
   }
 
-  // ---- Escritorio: panel de 460 y mapa al lado ----
+  // ---- Escritorio: panel flotante a la izquierda ----
 
-  Widget _amplio(BuildContext context) {
+  List<Widget> _amplio(BuildContext context) {
     final c = VdlColors.of(context);
     final lugar = _lugar;
-    final letra = Theme.of(context).textTheme;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          width: 460,
-          decoration: BoxDecoration(
-            color: c.cal,
-            border: Border(right: BorderSide(color: c.tinta, width: 2)),
-          ),
-          child: Semantics(
-            container: true,
-            label: 'Historias en esta vista',
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
-              children: [
-                _buscador(),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: BotonPlaca(
-                    etiqueta: _localizando ? 'Buscando dónde estás…' : 'Ir a donde estoy',
-                    icono: LucideIcons.locateFixed,
-                    variante: VarianteBoton.secundario,
-                    tamano: TamanoBoton.medio,
-                    onPressed: _localizando ? null : _aqui,
-                  ),
-                ),
-                ..._avisos(context),
-                if (lugar != null)
-                  _Recuadro(
-                    color: c.anil,
-                    child: _VistaPrevia(lugar: lugar, compacta: true, onLista: () => setState(() => _lista = true)),
-                  )
-                else if (_pin != null)
-                  _Recuadro(
-                    color: c.ocre,
-                    child: _SitioNuevo(onContar: _contarAqui, onCancelar: _cancelarPin),
-                  ),
-                const SizedBox(height: 26),
-                Semantics(
-                  header: true,
-                  child: Text.rich(
-                    TextSpan(
-                      text: 'Historias en esta vista ',
-                      children: [TextSpan(text: '· ${_stories.length}', style: registro.copyWith(fontSize: 19))],
-                    ),
-                    style: letra.bodyMedium!.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                if (_cargando)
-                  const Cargando(texto: 'Buscando historias en esta zona…', bloques: 2)
-                else if (_sinConexion)
-                  const SizedBox.shrink()
-                else if (_stories.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: Vacio(
-                      titulo: 'Aquí todavía no hay historias',
-                      texto: 'Toca el mapa en el sitio donde pasó algo para contarlo.',
-                      icono: LucideIcons.mapPin,
-                    ),
-                  )
-                else
-                  for (final h in (_lista && lugar != null) ? lugar.historias : _stories)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: FichaHistoria.de(h, compacta: true, onTap: () => openStory(context, h)),
-                    ),
-              ],
-            ),
+    return [
+      Positioned(
+        right: 16,
+        top: 16,
+        child: SafeArea(child: _Zoom(onZoom: _zoom)),
+      ),
+      Positioned(
+        right: 16,
+        bottom: 0,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [_irADondeEstoy(), const SizedBox(height: 12), const AtribucionMapa()],
           ),
         ),
-        Expanded(
-          child: Stack(
+      ),
+      Positioned(
+        left: 16,
+        top: 16,
+        bottom: 16,
+        width: _panel - 16,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: c.superficie,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: [sombraPlaca(c, 3)],
+          ),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              Positioned.fill(child: _lienzo()),
-              if (_cargando && _stories.isEmpty) const Center(child: _Cartel('Cargando el mapa…')),
-              Positioned(right: 24, top: 24, child: _Zoom(onZoom: _zoom)),
-              const Positioned(right: 0, bottom: 0, child: _Atribucion(larga: true)),
+              _buscador(),
+              const SizedBox(height: 12),
+              _filtros(context, enFila: false),
+              ..._avisos(context),
+              const SizedBox(height: 16),
+              if (lugar != null)
+                _sitio(context, lugar, amplio: true)
+              else if (_pin != null)
+                _SitioNuevo(onContar: _contarAqui, onCancelar: _cancelarPin)
+              else
+                _listado(context, amplio: true),
             ],
           ),
         ),
+      ),
+    ];
+  }
+
+  // ---- Piezas comunes ----
+
+  String _titular() {
+    if (_cargando && _stories.isEmpty) return 'Cargando el mapa…';
+    final lugares = _lugares;
+    final grupo = _grupo;
+    if (grupo != null) {
+      final n = lugares.where((l) => grupo.contains(l.id)).fold(0, (suma, l) => suma + l.historias.length);
+      return '${recuentoHistorias(n)} en este punto';
+    }
+    final n = _filtradas.length;
+    return n == 0 ? 'Aquí todavía no hay historias' : '${recuentoHistorias(n)} en esta zona';
+  }
+
+  List<Widget> _fichas(List<StoryPin> historias) => [
+    for (final h in historias)
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: FichaHistoria.de(h, compacta: true, onTap: () => openStory(context, h)),
+      ),
+  ];
+
+  Widget _listado(BuildContext context, {required bool amplio}) {
+    final c = VdlColors.of(context);
+    final letra = Theme.of(context).textTheme;
+    final lugares = _lugares;
+    final grupo = _grupo;
+    final historias = grupo == null
+        ? _filtradas
+        : [
+            for (final l in lugares)
+              if (grupo.contains(l.id)) ...l.historias,
+          ];
+    final cabecera = Row(
+      children: [
+        Expanded(
+          child: Semantics(header: true, child: Text(_titular(), style: letra.titleMedium)),
+        ),
+        if (!amplio || grupo != null) ...[
+          const SizedBox(width: 8),
+          _Redondo(etiqueta: 'Cerrar la lista', icono: LucideIcons.chevronDown, onPressed: _cerrarLista),
+        ],
       ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        cabecera,
+        const SizedBox(height: 4),
+        if (!amplio)
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 8, top: 4),
+              children: _fichas(historias),
+            ),
+          )
+        else ...[
+          ..._fichas(historias),
+          if (historias.isEmpty && !_cargando)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Toca el mapa en el sitio donde pasó algo para contarlo.',
+                style: letra.bodyMedium!.copyWith(fontSize: 17, color: c.piedra),
+              ),
+            ),
+          const SizedBox(height: 16),
+          Align(alignment: Alignment.centerLeft, child: _contar()),
+        ],
+      ],
+    );
+  }
+
+  Widget _sitio(BuildContext context, Lugar lugar, {required bool amplio}) {
+    final c = VdlColors.of(context);
+    final letra = Theme.of(context).textTheme;
+    final fichas = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: _fichas(lugar.historias),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(header: true, child: Text(lugar.nombre, style: letra.titleLarge)),
+                  Text(recuentoHistorias(lugar.historias.length), style: registro.copyWith(color: c.piedra)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            _Redondo(etiqueta: 'Cerrar', icono: LucideIcons.x, onPressed: () => setState(() => _lugarId = null)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (amplio)
+          fichas
+        else
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+              child: SingleChildScrollView(child: fichas),
+            ),
+          ),
+        const SizedBox(height: 12),
+        BotonPlaca(
+          etiqueta: 'Contar otra de este sitio',
+          icono: LucideIcons.plus,
+          expandir: true,
+          onPressed: () => widget.onLeaveStory(lugar.punto, lugar.nombre),
+        ),
+      ],
+    );
+  }
+
+  Widget _contar() => BotonPlaca(etiqueta: 'Contar algo de aquí', icono: LucideIcons.plus, onPressed: _contarCentro);
+
+  Widget _irADondeEstoy() => _Redondo(
+    etiqueta: 'Ir a donde estoy',
+    icono: _localizando ? LucideIcons.hourglass : LucideIcons.locateFixed,
+    lado: 54,
+    onPressed: _aqui,
+  );
+
+  Widget _filtros(BuildContext context, {required bool enFila}) {
+    final c = VdlColors.of(context);
+    final brillo = Theme.of(context).brightness;
+    final letra = Theme.of(context).textTheme.labelLarge!;
+    Widget pildora(String categoria) {
+      final tipo = TipoVisual.de(categoria);
+      final elegida = _categoria == categoria;
+      return PlacaPulsable(
+        onPressed: () => _filtrar(categoria),
+        seleccionado: elegida,
+        color: elegida ? c.tinta : c.superficie,
+        sombra: sombraPlaca(c),
+        radio: 23,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(tipo.icono, size: 18, color: elegida ? c.superficie : tipo.texto(brillo)),
+            const SizedBox(width: 8),
+            Text(
+              categoryLabel(categoria),
+              style: letra.copyWith(fontSize: 16, height: 1.2, color: elegida ? c.superficie : c.tinta),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final pildoras = [for (final categoria in storyCategories) pildora(categoria)];
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: 'Filtrar por tipo',
+      child: enFila
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              child: Row(
+                children: [for (final p in pildoras) Padding(padding: const EdgeInsets.only(right: 8), child: p)],
+              ),
+            )
+          : Wrap(spacing: 8, runSpacing: 8, children: pildoras),
     );
   }
 
@@ -632,15 +827,6 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
         ? 'Ajustes › Voces del Lugar › Ubicación'
         : 'Ajustes › Aplicaciones › Voces del Lugar › Permisos › Ubicación';
     return [
-      if (_colocando) ...[
-        const SizedBox(height: 10),
-        Aviso(
-          tono: TonoAviso.info,
-          titulo: 'Toca el mapa en el sitio exacto',
-          texto: 'Donde pasó lo que quieres contar. Puedes buscar antes el pueblo o el barrio.',
-          accion: EnlaceDiscreto(etiqueta: 'Cancelar', onPressed: () => setState(() => _colocando = false)),
-        ),
-      ],
       if (_sinUbicacion) ...[
         const SizedBox(height: 10),
         if (kIsWeb)
@@ -667,29 +853,75 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     ];
   }
 
-  Widget _buscador() => BuscadorLugares(api: widget.api, onLugar: _goToPlace);
+  Widget _buscador() => BuscadorLugares(api: widget.api, onLugar: _goToPlace, alFinal: _botonCuenta());
 
-  Widget _lienzo() {
-    final inicio = _inicio!;
-    final lugar = _lugar;
-    final escala = MediaQuery.textScalerOf(context);
-    final otros = _lugares.where((l) => l.id != lugar?.id);
-    Marker placa(Lugar l, bool elegida) {
-      final medida = PlacaLugar.medida(l.nombre, escala);
+  Widget _botonCuenta() {
+    final c = VdlColors.of(context);
+    final nombre = widget.api.account?.displayName.trim() ?? '';
+    return _Redondo(
+      etiqueta: 'Tu cuenta',
+      color: nombre.isEmpty ? c.filete : c.acento,
+      sombra: false,
+      onPressed: widget.onCuenta,
+      child: nombre.isEmpty
+          ? Icon(LucideIcons.user, size: 22, color: c.tinta)
+          : ExcludeSemantics(
+              child: Text(
+                nombre.characters.first.toUpperCase(),
+                textScaler: TextScaler.noScaling,
+                style: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 20, color: c.sobreAcento),
+              ),
+            ),
+    );
+  }
+
+  List<Marker> _marcadores(TextScaler escala) {
+    final lugares = _lugares;
+    final zoom = _zoomPaso ?? _paso(_inicio!.zoom);
+    final clave = (_stories, _categoria, _lugarId, escala, zoom);
+    if (clave == _claveMarcas) return _marcas;
+    _claveMarcas = clave;
+    final grupos = agrupar(lugares, zoom, aparte: _lugarId);
+    final textos = rotulos(grupos, zoom, escala);
+    Marker marca(Grupo g) {
+      if (!g.solo) {
+        final lado = CirculoGrupo.lado(g.historias);
+        return Marker(
+          point: g.punto,
+          width: lado,
+          height: lado,
+          child: CirculoGrupo(grupo: g, onTap: () => _tocarGrupo(g)),
+        );
+      }
+      final l = g.lugares.first;
+      final elegida = l.id == _lugarId;
+      final medida = Chincheta.medida(elegida: elegida);
       return Marker(
         point: l.punto,
         width: medida.width,
         height: medida.height,
         alignment: Alignment.topCenter,
-        child: PlacaLugar(
-          nombre: l.nombre,
-          recuento: l.historias.length,
+        child: Chincheta(
+          lugar: l,
           elegida: elegida,
-          onTap: () => elegida ? setState(() => _lista = true) : _elegirLugar(l),
+          rotulo: elegida ? null : textos[l.id],
+          onTap: () => _elegirLugar(l),
         ),
       );
     }
 
+    bool elegido(Grupo g) => g.solo && g.lugares.first.id == _lugarId;
+    return _marcas = [
+      for (final g in grupos)
+        if (!elegido(g)) marca(g),
+      for (final g in grupos)
+        if (elegido(g)) marca(g),
+    ];
+  }
+
+  Widget _lienzo() {
+    final inicio = _inicio!;
+    final marcas = _marcadores(MediaQuery.textScalerOf(context));
     return Semantics(
       label: 'Mapa',
       child: FlutterMap(
@@ -698,19 +930,24 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
           initialCenter: inicio.centro,
           initialZoom: inicio.zoom,
           minZoom: 3,
-          maxZoom: 18.5,
-          backgroundColor: VdlColors.of(context).cal,
+          maxZoom: _zoomMaximo,
+          cameraConstraint: limiteMundo,
+          interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+          backgroundColor: VdlColors.of(context).fondo,
           onMapReady: () {
             _ready = true;
             reload();
+            if (_lugarId != null) _irASitio(inicio.centro, inicio.zoom);
             _startNearUser();
           },
           onTap: (_, point) => _tocarMapa(point),
           onLongPress: (_, point) => setState(() {
             _pin = point;
             _lugarId = null;
+            _grupo = null;
             _lista = false;
           }),
+          onPositionChanged: (camara, _) => _alMover(camara.zoom),
           onMapEvent: (event) {
             if (event.source != MapEventSource.mapController && event.source != MapEventSource.nonRotatedSizeChange) {
               _moves++;
@@ -719,17 +956,16 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
           },
         ),
         children: [
-          if (widget.conTeselas) teselasVdl(context),
+          if (widget.conTeselas) const FondoMapa(),
           MarkerLayer(
             markers: [
-              for (final l in otros) placa(l, false),
-              if (lugar != null) placa(lugar, true),
+              ...marcas,
               if (_pin != null)
                 Marker(
                   point: _pin!,
                   width: PinNuevo.medida.width,
                   height: PinNuevo.medida.height,
-                  alignment: const Alignment(0, -0.37),
+                  alignment: Alignment.topCenter,
                   child: const PinNuevo(),
                 ),
             ],
@@ -740,98 +976,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   }
 }
 
-/// Vista previa de un lugar elegido: su primera historia y, si hay más, el
-/// enlace a la lista del sitio.
-class _VistaPrevia extends StatelessWidget {
-  const _VistaPrevia({required this.lugar, required this.onLista, this.compacta = false});
-
-  final Lugar lugar;
-  final VoidCallback onLista;
-  final bool compacta;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = VdlColors.of(context);
-    final letra = Theme.of(context).textTheme;
-    final h = lugar.historias.first;
-    final n = lugar.historias.length;
-    final datos = [
-      categoryLabel(h.category),
-      ?decadeLabel(h.decade),
-      contadaPor(h.narratorName, h.narratorRelation, deceased: h.narratorDeceased),
-    ].join(' · ');
-    final duracion = duracionCorta(h.segundosAudio);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          spacing: 8,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(lugar.nombre, style: letra.titleLarge!.copyWith(color: c.anilHondo)),
-            ),
-            Text(recuentoHistorias(n), style: registro.copyWith(fontSize: 16, color: c.tinta)),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: c.ficha,
-            border: Border.all(color: c.tinta, width: 1.5),
-            borderRadius: BorderRadius.circular(2),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(h.title, style: letra.titleMedium!.copyWith(fontSize: 19, height: 1.25)),
-              const SizedBox(height: 4),
-              Text(
-                datos,
-                style: registro.copyWith(fontSize: 16, fontWeight: FontWeight.w400, color: c.piedra),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: BotonPlaca(
-                  etiqueta: h.hasAudio ? (duracion == null ? 'Escuchar' : 'Escuchar · $duracion') : 'Leer la historia',
-                  icono: h.hasAudio ? LucideIcons.play : LucideIcons.bookOpenText,
-                  expandir: !compacta,
-                  onPressed: () => openStory(context, h, escuchar: h.hasAudio),
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (n > 1) ...[
-          const SizedBox(height: 6),
-          PlacaPulsable(
-            onPressed: onLista,
-            hunde: false,
-            alineacion: Alignment.centerLeft,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Ver las $n historias de este sitio',
-                    style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800, color: c.anil),
-                  ),
-                ),
-                Icon(LucideIcons.chevronRight, size: 22, color: c.anil),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Al tocar un sitio vacío: ¿pasó algo aquí?
+/// Lo que se ofrece al tocar un punto del mapa donde no hay nada.
 class _SitioNuevo extends StatelessWidget {
   const _SitioNuevo({required this.onContar, required this.onCancelar});
 
@@ -845,23 +990,15 @@ class _SitioNuevo extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Semantics(
-          header: true,
-          child: Text('Aquí todavía no hay historias', style: letra.titleLarge!.copyWith(fontSize: 22)),
-        ),
-        const SizedBox(height: 6),
+        Semantics(header: true, child: Text('¿Pasó algo aquí?', style: letra.titleLarge!.copyWith(fontSize: 22))),
+        const SizedBox(height: 4),
         Text(
-          '¿Pasó algo en este sitio que merezca recordarse?',
+          'Cuéntalo y quedará marcado en el mapa.',
           style: letra.bodyMedium!.copyWith(fontSize: 17, color: VdlColors.of(context).piedra),
         ),
-        const SizedBox(height: 14),
-        BotonPlaca(
-          etiqueta: 'Contar la historia de este sitio',
-          icono: LucideIcons.mic,
-          expandir: true,
-          onPressed: onContar,
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
+        BotonPlaca(etiqueta: 'Contarlo aquí', icono: LucideIcons.mic, expandir: true, onPressed: onContar),
+        const SizedBox(height: 4),
         Center(
           child: EnlaceDiscreto(etiqueta: 'Cancelar', onPressed: onCancelar),
         ),
@@ -870,61 +1007,40 @@ class _SitioNuevo extends StatelessWidget {
   }
 }
 
-class _Recuadro extends StatelessWidget {
-  const _Recuadro({required this.color, required this.child});
+/// Botón redondo con icono, el que flota sobre el mapa o cierra la hoja.
+class _Redondo extends StatelessWidget {
+  const _Redondo({
+    required this.etiqueta,
+    required this.onPressed,
+    this.icono,
+    this.child,
+    this.color,
+    this.lado = 48,
+    this.sombra = true,
+  });
 
-  final Color color;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(top: 18),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: VdlColors.of(context).azulejo,
-        border: Border.all(color: color, width: 2),
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// «Aquí»: ir a donde está quien mira.
-class _BotonAqui extends StatelessWidget {
-  const _BotonAqui({required this.localizando, required this.onPressed});
-
-  final bool localizando;
+  final String etiqueta;
   final VoidCallback onPressed;
+  final IconData? icono;
+  final Widget? child;
+  final Color? color;
+  final double lado;
+  final bool sombra;
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
     return Tooltip(
-      message: 'Ir a donde estoy',
+      message: etiqueta,
       excludeFromSemantics: true,
       child: PlacaPulsable(
-        onPressed: localizando ? null : onPressed,
-        etiqueta: localizando ? 'Buscando dónde estás' : 'Ir a donde estoy',
-        color: c.azulejo,
-        borde: c.anil,
-        sombra: BoxShadow(color: c.sombraBoton, offset: const Offset(2, 2)),
-        minimo: const Size(66, 54),
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: ExcludeSemantics(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(localizando ? LucideIcons.hourglass : LucideIcons.locateFixed, size: 22, color: c.anil),
-              Text(
-                'Aquí',
-                style: Theme.of(context).textTheme.bodySmall!
-                    .copyWith(fontSize: 15, height: 1.1, fontWeight: FontWeight.w800, color: c.anil),
-              ),
-            ],
-          ),
-        ),
+        onPressed: onPressed,
+        etiqueta: etiqueta,
+        color: color ?? c.superficie,
+        sombra: sombra ? sombraPlaca(c) : null,
+        radio: lado / 2,
+        minimo: Size(lado, lado),
+        child: child ?? Icon(icono, size: 24, color: c.tinta),
       ),
     );
   }
@@ -945,16 +1061,16 @@ class _Zoom extends StatelessWidget {
       child: PlacaPulsable(
         onPressed: () => onZoom(delta),
         etiqueta: etiqueta,
-        radio: 0,
+        radio: 26,
         minimo: const Size(52, 52),
         child: Icon(icono, size: 26, color: c.tinta),
       ),
     );
     return Container(
       decoration: BoxDecoration(
-        color: c.azulejo,
-        border: Border.all(color: c.tinta, width: 2),
-        borderRadius: BorderRadius.circular(4),
+        color: c.superficie,
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [sombraPlaca(c)],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -963,51 +1079,6 @@ class _Zoom extends StatelessWidget {
           Container(width: 52, height: 1.5, color: c.filete),
           boton('Alejar', LucideIcons.minus, -1),
         ],
-      ),
-    );
-  }
-}
-
-class _Atribucion extends StatelessWidget {
-  const _Atribucion({this.larga = false});
-
-  final bool larga;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = VdlColors.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      color: c.azulejo,
-      child: Text(
-        larga ? '© colaboradores de OpenStreetMap' : '© OpenStreetMap',
-        style: TextStyle(fontFamily: 'AtkinsonHyperlegibleNext', fontSize: 13, color: c.piedra),
-      ),
-    );
-  }
-}
-
-class _Cartel extends StatelessWidget {
-  const _Cartel(this.texto);
-
-  final String texto;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = VdlColors.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: BoxDecoration(
-          color: c.azulejo,
-          border: Border.all(color: c.tinta, width: 2),
-          borderRadius: BorderRadius.circular(2),
-        ),
-        child: Text(
-          texto,
-          style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
-        ),
       ),
     );
   }

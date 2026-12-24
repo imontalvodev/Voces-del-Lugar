@@ -19,15 +19,15 @@ void main() {
     expect(tester.getSize(find.byKey(const Key('m'))).height, 48);
   });
 
-  testWidgets('el principal es añil con borde de 2, radio 4 y sombra sólida 2,2', (tester) async {
+  testWidgets('el principal es del color de la app, redondo y sin sombra', (tester) async {
     await montar(tester, BotonPlaca(etiqueta: 'Guardar la historia', onPressed: () {}));
     final d = decoracion(tester, find.byType(BotonPlaca));
-    expect(d.color, claro.anil);
-    expect((d.border as Border).top, BorderSide(color: claro.anil, width: 2));
-    expect(d.borderRadius, BorderRadius.circular(4));
-    expect(d.boxShadow, [BoxShadow(color: claro.sombraBoton, offset: const Offset(2, 2))]);
+    expect(d.color, claro.acento);
+    expect((d.border as Border).top, BorderSide(color: claro.acento, width: 2));
+    expect(d.borderRadius, BorderRadius.circular(30));
+    expect(d.boxShadow, isEmpty);
     final texto = tester.widget<Text>(find.text('Guardar la historia'));
-    expect(texto.style!.color, claro.sobreAnil);
+    expect(texto.style!.color, claro.sobreAcento);
     expect(texto.style!.fontWeight, FontWeight.w800);
   });
 
@@ -54,14 +54,14 @@ void main() {
       oscuro: true,
     );
     final s = decoracion(tester, find.byKey(const Key('s')));
-    expect(s.color, oscuro.azulejo);
-    expect((s.border as Border).top.color, oscuro.anil);
+    expect(s.color, oscuro.filete);
+    expect(tester.widget<Text>(find.text('Abrir el mapa')).style!.color, oscuro.tinta);
     final p = decoracion(tester, find.byKey(const Key('p')));
-    expect(p.color, oscuro.carmin);
-    expect(tester.widget<Text>(find.text('Sí, rechazar')).style!.color, oscuro.sobreCarmin);
+    expect(p.color, oscuro.peligro);
+    expect(tester.widget<Text>(find.text('Sí, rechazar')).style!.color, oscuro.sobrePeligro);
     final b = decoracion(tester, find.byKey(const Key('b')));
-    expect(b.color, oscuro.azulejo);
-    expect((b.border as Border).top.color, oscuro.carmin);
+    expect(b.color, oscuro.superficie);
+    expect((b.border as Border).top.color, oscuro.peligro);
     expect(b.boxShadow, isEmpty);
   });
 
@@ -118,7 +118,7 @@ void main() {
     var pulsado = 0;
     await montar(tester, EnlaceDiscreto(etiqueta: 'Ver todas', onPressed: () => pulsado++));
     final texto = tester.widget<Text>(find.text('Ver todas'));
-    expect(texto.style!.color, claro.anil);
+    expect(texto.style!.color, claro.acento);
     expect(texto.style!.decoration, TextDecoration.underline);
     expect(tester.getSize(find.byType(EnlaceDiscreto)).height, greaterThanOrEqualTo(48));
     await tester.tap(find.text('Ver todas'));

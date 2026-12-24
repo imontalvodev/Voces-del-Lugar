@@ -54,6 +54,8 @@ dependencies:
   audio_session: ^0.2.4
   flutter_local_notifications: ^22.3.3
   unifiedpush: ^6.1.0
+  flutter_map_maplibre: ^0.2.0
+  maplibre: ^0.5.0
 
 dev_dependencies:
   flutter_test:
@@ -82,12 +84,6 @@ flutter:
           weight: 700
         - asset: assets/fonts/AtkinsonHyperlegibleNext-ExtraBold.ttf
           weight: 800
-    - family: CourierPrime
-      fonts:
-        - asset: assets/fonts/CourierPrime-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/CourierPrime-Bold.ttf
-          weight: 700
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

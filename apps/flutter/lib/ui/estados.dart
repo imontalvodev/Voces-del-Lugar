@@ -18,7 +18,7 @@ class Cargando extends StatelessWidget {
       widthFactor: ancho,
       child: Container(
         height: alto,
-        decoration: BoxDecoration(color: c.filete, borderRadius: BorderRadius.circular(2)),
+        decoration: BoxDecoration(color: c.filete, borderRadius: BorderRadius.circular(14)),
       ),
     );
     return Column(
@@ -47,11 +47,11 @@ class Cargando extends StatelessWidget {
               padding: EdgeInsets.only(top: i == 0 ? 10 : 18),
               child: CustomPaint(
                 key: const Key('bloque-carga'),
-                painter: BordeSello(color: c.filete, discontinuo: true, grosor: 1.5, radio: 2),
+                painter: BordeSello(color: c.filete, discontinuo: true, grosor: 1.5, radio: 14),
                 child: Container(
                   margin: const EdgeInsets.all(1.5),
                   padding: const EdgeInsets.all(16.5),
-                  color: c.azulejo,
+                  color: c.superficie,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -86,11 +86,11 @@ class Vacio extends StatelessWidget {
     final c = VdlColors.of(context);
     final letra = Theme.of(context).textTheme;
     return CustomPaint(
-      painter: BordeSello(color: c.filete, discontinuo: true, radio: 2),
+      painter: BordeSello(color: c.filete, discontinuo: true, radio: 14),
       child: Container(
         margin: const EdgeInsets.all(2),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 26),
-        color: c.azulejo,
+        color: c.superficie,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

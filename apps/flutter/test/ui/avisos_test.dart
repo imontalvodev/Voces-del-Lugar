@@ -8,7 +8,7 @@ import 'ayuda.dart';
 
 void main() {
   group('aviso', () {
-    testWidgets('borde lateral de color, icono y título según el tono', (tester) async {
+    testWidgets('borde de color, icono y título según el tono', (tester) async {
       await montar(
         tester,
         SizedBox(
@@ -22,18 +22,17 @@ void main() {
         ),
       );
       for (final (tono, icono, color) in [
-        (TonoAviso.info, LucideIcons.info, claro.anil),
+        (TonoAviso.info, LucideIcons.info, claro.acento),
         (TonoAviso.exito, LucideIcons.circleCheck, claro.verde),
         (TonoAviso.aviso, LucideIcons.triangleAlert, claro.ocreTinta),
-        (TonoAviso.error, LucideIcons.circleAlert, claro.carmin),
+        (TonoAviso.error, LucideIcons.circleAlert, claro.peligro),
       ]) {
         final aviso = find.byKey(Key(tono.name));
         final icon = tester.widget<Icon>(find.descendant(of: aviso, matching: find.byType(Icon)));
         expect(icon.icon, icono);
         expect(icon.color, color);
         final borde = decoracion(tester, aviso).border as Border;
-        expect(borde.left, BorderSide(color: color, width: 8));
-        expect(borde.top, BorderSide(color: claro.tinta, width: 1.5));
+        expect(borde.top, BorderSide(color: color, width: 1.5));
       }
     });
 
@@ -164,8 +163,7 @@ void main() {
       expect(velo.color, oscuro.scrim);
       expect(tester.getSize(find.byKey(const Key('dialogo'))).width, 480);
       final d = decoracion(tester, find.byKey(const Key('dialogo')));
-      expect(d.boxShadow, [BoxShadow(color: oscuro.sombraBoton, offset: const Offset(6, 6))]);
-      expect((d.border as Border).top, BorderSide(color: oscuro.tinta, width: 2));
+      expect(d.boxShadow, isNotEmpty);
     });
   });
 }

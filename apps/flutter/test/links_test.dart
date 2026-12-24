@@ -10,19 +10,19 @@ import 'package:voces/theme/vdl_theme.dart';
 final _tema = vdlTheme(VdlColors.claro, Brightness.light);
 
 StoryPin pin({String id = 'abc', String title = 'La fuente', int? decade}) => StoryPin(
-      id: id,
-      title: title,
-      body: 'Iban a por agua.',
-      narratorName: 'Carmen',
-      license: 'CC-BY-SA-4.0',
-      status: 'published',
-      category: 'anecdota',
-      placeId: 'p1',
-      placeName: 'Plaza',
-      point: const LatLng(40.41, -3.70),
-      mediaUrls: const [],
-      decade: decade,
-    );
+  id: id,
+  title: title,
+  body: 'Iban a por agua.',
+  narratorName: 'Carmen',
+  license: 'CC-BY-SA-4.0',
+  status: 'published',
+  category: 'anecdota',
+  placeId: 'p1',
+  placeName: 'Plaza',
+  point: const LatLng(40.41, -3.70),
+  mediaUrls: const [],
+  decade: decade,
+);
 
 /// Retira la pantalla y deja vencer los temporizadores de las animaciones.
 Future<void> settleAnimations(WidgetTester tester) async {
@@ -59,17 +59,35 @@ void main() {
 
   group('StoryLoader', () {
     testWidgets('abre la historia del enlace cuando llega', (tester) async {
-      await tester.pumpWidget(MaterialApp(theme: _tema, home: StoryLoader(id: 'abc', load: (_) async => pin(title: 'El sereno'), page: (s) => Text(s.title))));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _tema,
+          home: StoryLoader(
+            id: 'abc',
+            load: (_) async => pin(title: 'El sereno'),
+            page: (s) => Text(s.title),
+          ),
+        ),
+      );
       await tester.pump();
       expect(find.text('El sereno'), findsOneWidget);
       await settleAnimations(tester);
     });
 
     testWidgets('si la historia no está, lo dice y ofrece volver al inicio', (tester) async {
-      await tester.pumpWidget(MaterialApp(theme: _tema, home: StoryLoader(id: 'nada', load: (_) async => throw ApiException('No está esa historia'), page: (s) => Text(s.title))));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _tema,
+          home: StoryLoader(
+            id: 'nada',
+            load: (_) async => throw ApiException('No está esa historia'),
+            page: (s) => Text(s.title),
+          ),
+        ),
+      );
       await tester.pump();
       expect(find.text('Esta historia no está'), findsOneWidget);
-      expect(find.text('Ir al inicio'), findsOneWidget);
+      expect(find.text('Ir al mapa'), findsOneWidget);
       await settleAnimations(tester);
     });
   });
@@ -92,7 +110,11 @@ void main() {
 
     test('la ficha trae la época que guardó la API', () {
       final story = StoryPin.fromJson({
-        'id': 'a', 'title': 't', 'license': 'CC-BY-SA-4.0', 'status': 'published', 'decade_approx': 1947,
+        'id': 'a',
+        'title': 't',
+        'license': 'CC-BY-SA-4.0',
+        'status': 'published',
+        'decade_approx': 1947,
         'place': {'id': 'p', 'name': 'n', 'latitude': 1, 'longitude': 2},
       });
       expect(story.decade, 1947);

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -13,17 +14,18 @@ import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/campos.dart';
+import 'package:voces/ui/chinchetas.dart';
+import 'package:voces/ui/fondo_mapa.dart';
 import 'package:voces/ui/pagina.dart';
 import 'package:voces/ui/pedir_avisos.dart';
 import 'package:voces/ui/placa.dart';
-import 'package:voces/ui/placa_mapa.dart';
 import 'package:voces/ui/reproductor.dart';
 import 'package:voces/ui/sello.dart';
-import 'package:voces/ui/teselas.dart';
+import 'package:voces/theme/tipos.dart';
 
-/// Ficha de una historia: datos a máquina, reproductor, lo que cuenta, la
-/// licencia en lenguaje llano y el enlace. Quien la subió la corrige y quien
-/// modera la publica, la rechaza o la retira.
+/// Una historia: el sitio en el mapa, quién la contaba, el reproductor, lo que
+/// cuenta, la licencia en lenguaje llano y el enlace. Quien la subió la corrige
+/// y quien modera la publica, la rechaza o la retira.
 class StoryPage extends StatefulWidget {
   const StoryPage({super.key, required this.story, this.escuchar = false, this.conTeselas = true});
 
@@ -179,66 +181,236 @@ class _StoryPageState extends State<StoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = VdlColors.of(context);
     final amplio = tamano(context) == Vdl.amplio;
     final ficha = _Ficha(
       story: _story,
       escuchar: widget.escuchar,
       onCopiar: _copiar,
-      onCompartir: kIsWeb ? null : _compartir,
+      onVigilar: (AvisosPush.instancia?.disponible ?? false) ? _vigilar : null,
       onCorregir: (_api?.owns(_story) ?? false) && _story.pending && !_busy ? _corregir : null,
     );
-    final lateral = [
-      _DondePaso(
-        story: _story,
-        conTeselas: widget.conTeselas,
-        onVigilar: (AvisosPush.instancia?.disponible ?? false) ? _vigilar : null,
-      ),
-      if (_api?.account?.canModerate ?? false)
-        _Moderacion(story: _story, busy: _busy, onPublicar: _publicar, onRechazar: _rechazar, onRetirar: _retirar),
-    ];
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: SingleChildScrollView(
-          child: MargenPagina(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                EnlaceDiscreto(
-                  etiqueta: 'Volver',
-                  icono: Theme.of(context).platform == TargetPlatform.iOS
-                      ? LucideIcons.chevronLeft
-                      : LucideIcons.arrowLeft,
-                  onPressed: () => Navigator.maybePop(context),
-                ),
-                const SizedBox(height: 6),
-                if (amplio)
+    final moderacion = (_api?.account?.canModerate ?? false)
+        ? _Moderacion(story: _story, busy: _busy, onPublicar: _publicar, onRechazar: _rechazar, onRetirar: _retirar)
+        : null;
+    final compartir = kIsWeb ? _copiar : _compartir;
+    final iconoVolver = Theme.of(context).platform == TargetPlatform.iOS
+        ? LucideIcons.chevronLeft
+        : LucideIcons.arrowLeft;
+    final iconoCompartir = Theme.of(context).platform == TargetPlatform.iOS ? LucideIcons.share : LucideIcons.share2;
+
+    if (amplio) {
+      return Scaffold(
+        backgroundColor: c.superficie,
+        body: SafeArea(
+          child: SingleChildScrollView(
+            child: MargenPagina(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 16,
+                    children: [
+                      EnlaceDiscreto(
+                        etiqueta: 'Volver',
+                        icono: iconoVolver,
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
+                      EnlaceDiscreto(etiqueta: 'Compartir', icono: iconoCompartir, onPressed: compartir),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(child: ficha),
-                      const SizedBox(width: 40),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: ficha),
+                        ),
+                      ),
+                      const SizedBox(width: 32),
                       SizedBox(
-                        width: 360,
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 16),
+                        width: 420,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: _Mapa(
+                                story: _story,
+                                conTeselas: widget.conTeselas,
+                                alto: 300,
+                                margenAtribucion: 0,
+                              ),
+                            ),
+                            if (moderacion != null) ...[const SizedBox(height: 20), moderacion],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final bordes = MediaQuery.paddingOf(context);
+    final altoMapa = 232 + bordes.top;
+    return Scaffold(
+      backgroundColor: c.superficie,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Semantics(
+              sortKey: const OrdinalSortKey(1),
+              explicitChildNodes: true,
+              child: LayoutBuilder(
+                builder: (context, medidas) => SingleChildScrollView(
+                  child: Stack(
+                    children: [
+                      _Mapa(story: _story, conTeselas: widget.conTeselas, alto: altoMapa, margenAtribucion: 22),
+                      Padding(
+                        padding: EdgeInsets.only(top: altoMapa - 22),
+                        child: Container(
+                          width: double.infinity,
+                          constraints: BoxConstraints(
+                            minHeight: (medidas.maxHeight - altoMapa + 22).clamp(0, double.infinity).toDouble(),
+                          ),
+                          padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + bordes.bottom),
+                          decoration: BoxDecoration(
+                            color: c.superficie,
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                          ),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              for (final (i, w) in lateral.indexed) ...[if (i > 0) const SizedBox(height: 20), w],
+                              ficha,
+                              if (moderacion != null) ...[const SizedBox(height: 24), moderacion],
                             ],
                           ),
                         ),
                       ),
                     ],
-                  )
-                else ...[
-                  ficha,
-                  for (final w in lateral) ...[const SizedBox(height: 24), w],
-                ],
-              ],
+                  ),
+                ),
+              ),
             ),
           ),
+          // Se pintan encima, pero se leen antes que la historia.
+          Positioned(
+            top: bordes.top + 12,
+            left: 14,
+            right: 14,
+            child: Semantics(
+              sortKey: const OrdinalSortKey(0),
+              explicitChildNodes: true,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _BotonRedondo(etiqueta: 'Volver', icono: iconoVolver, onPressed: () => Navigator.maybePop(context)),
+                  _BotonRedondo(etiqueta: 'Compartir', icono: iconoCompartir, onPressed: compartir),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BotonRedondo extends StatelessWidget {
+  const _BotonRedondo({required this.etiqueta, required this.icono, required this.onPressed});
+
+  final String etiqueta;
+  final IconData icono;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VdlColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [sombraPlaca(c)]),
+      child: IconButton(
+        tooltip: etiqueta,
+        onPressed: onPressed,
+        icon: Icon(icono, size: 24, semanticLabel: etiqueta),
+        style: IconButton.styleFrom(
+          backgroundColor: c.superficie,
+          foregroundColor: c.tinta,
+          fixedSize: const Size(54, 54),
+          shape: const CircleBorder(),
         ),
+      ),
+    );
+  }
+}
+
+/// El mapa quieto de dónde pasó; tocarlo lleva al mapa grande.
+class _Mapa extends StatelessWidget {
+  const _Mapa({required this.story, required this.conTeselas, required this.alto, required this.margenAtribucion});
+
+  final StoryPin story;
+  final bool conTeselas;
+  final double alto;
+
+  /// Lo que la hoja tapa por abajo.
+  final double margenAtribucion;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VdlColors.of(context);
+    final medida = Chincheta.medida(elegida: true);
+    final lugar = Lugar(id: story.placeId, nombre: story.placeName, punto: story.point, historias: [story]);
+    return SizedBox(
+      height: alto,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: FlutterMap(
+                  options: MapOptions(
+                    initialCenter: story.point,
+                    initialZoom: 17,
+                    backgroundColor: c.fondo,
+                    interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                  ),
+                  children: [
+                    if (conTeselas) const FondoMapa(),
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: story.point,
+                          width: medida.width,
+                          height: medida.height,
+                          alignment: Alignment.topCenter,
+                          child: Chincheta(lugar: lugar, elegida: true, onTap: null),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: Semantics(
+              button: true,
+              label: 'Ver en el mapa',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => irA(Seccion.mapa, lugarId: story.placeId, punto: story.point),
+              ),
+            ),
+          ),
+          Positioned(right: 0, bottom: margenAtribucion, child: const AtribucionMapa()),
+        ],
       ),
     );
   }
@@ -250,297 +422,130 @@ class _Ficha extends StatelessWidget {
     required this.escuchar,
     required this.onCopiar,
     required this.onCorregir,
-    this.onCompartir,
+    this.onVigilar,
   });
 
   final StoryPin story;
   final bool escuchar;
   final VoidCallback onCopiar;
-
-  /// En el móvil, la hoja de compartir del sistema; en web no hay.
-  final VoidCallback? onCompartir;
   final VoidCallback? onCorregir;
 
-  @override
-  Widget build(BuildContext context) {
-    final c = VdlColors.of(context);
-    final letra = Theme.of(context).textTheme;
-    final amplio = tamano(context) == Vdl.amplio;
-    final cuerpo = (story.body ?? '').trim();
-    final parrafos = cuerpo.split(RegExp(r'\n\s*\n')).map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-    final licencia = licenciaLlana(story.license);
-    final estado = story.published ? null : EstadoSello.deStatus(story.status);
-    final filas = <(String, Widget)>[
-      ('Lugar', Text(story.placeName)),
-      ('Tipo', EtiquetaTipo(story.category, color: c.tinta)),
-      if (decadeLabel(story.decade) case final epoca?) ('Época', Text(epoca)),
-      ('Contada por', Text(contadaPor(story.narratorName, story.narratorRelation, deceased: story.narratorDeceased))),
-      if (story.authorName case final autor? when autor.trim().isNotEmpty) ('Recogida por', Text(autor)),
-    ];
-    return Padding(
-      padding: EdgeInsets.only(top: story.number == null ? 0 : 16),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            width: double.infinity,
-            padding: amplio
-                ? EdgeInsets.fromLTRB(32, arribaConPestana(context, 32), 32, 28)
-                : EdgeInsets.fromLTRB(18, arribaConPestana(context, 24), 18, 20),
-            decoration: BoxDecoration(
-              color: c.azulejo,
-              border: Border.all(color: c.tinta, width: 1.5),
-              borderRadius: BorderRadius.circular(2),
-              boxShadow: [BoxShadow(color: c.sombra, offset: const Offset(4, 4))],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (story.narratorDeceased || estado != null)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        if (estado != null) Sello(estado, grande: true),
-                        if (story.narratorDeceased) const Sello(EstadoSello.permisoFamilia, grande: true),
-                      ],
-                    ),
-                  ),
-                if (story.narratorDeceased || estado != null) const SizedBox(height: 10),
-                TituloPantalla(story.title),
-                const SizedBox(height: 16),
-                for (final (dato, valor) in filas)
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: c.filete, width: 1.5)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 130,
-                          child: Text(
-                            dato,
-                            style: registro.copyWith(fontSize: 16, fontWeight: FontWeight.w400, color: c.piedra),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DefaultTextStyle.merge(
-                            style: registro.copyWith(fontSize: 17, color: c.tinta),
-                            child: valor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (story.hasAudio) ...[
-                  const SizedBox(height: 20),
-                  Reproductor(
-                    url: story.mediaUrls.first,
-                    titulo: story.title,
-                    narrador: contadaPor(story.narratorName, story.narratorRelation, deceased: story.narratorDeceased),
-                    empezar: escuchar,
-                  ),
-                ],
-                if (parrafos.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  if (story.hasAudio)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Semantics(
-                        header: true,
-                        child: Text('Lo que cuenta', style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w800)),
-                      ),
-                    ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: SelectionArea(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final (i, p) in parrafos.indexed)
-                            Padding(
-                              padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
-                              child: Text(p, style: letra.bodyLarge),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 22),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: c.ficha,
-                    border: Border.all(color: c.tinta, width: 1.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(text: licenseLabel(story.license), style: registro.copyWith(fontSize: 17)),
-                            TextSpan(text: ' · ${licencia.nombre}'),
-                          ],
-                        ),
-                        style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(licencia.detalle, style: letra.bodySmall!.copyWith(color: c.piedra)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (onCompartir != null)
-                      BotonPlaca(
-                        etiqueta: 'Compartir',
-                        icono: Theme.of(context).platform == TargetPlatform.iOS
-                            ? LucideIcons.share
-                            : LucideIcons.share2,
-                        expandir: !amplio,
-                        onPressed: onCompartir,
-                      ),
-                    BotonPlaca(
-                      etiqueta: 'Copiar enlace',
-                      icono: LucideIcons.link2,
-                      variante: onCompartir == null ? VarianteBoton.principal : VarianteBoton.secundario,
-                      expandir: !amplio,
-                      onPressed: onCopiar,
-                    ),
-                    if (onCorregir != null)
-                      BotonPlaca(
-                        etiqueta: 'Corregir',
-                        icono: LucideIcons.penLine,
-                        variante: VarianteBoton.secundario,
-                        expandir: !amplio,
-                        onPressed: onCorregir,
-                      ),
-                    SizedBox(
-                      width: amplio ? null : double.infinity,
-                      child: Text(
-                        enlacePublico(story.id).replaceFirst(RegExp(r'^https?://'), ''),
-                        textAlign: amplio ? TextAlign.start : TextAlign.center,
-                        style: registro.copyWith(fontSize: 16, fontWeight: FontWeight.w400, color: c.piedra),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          if (story.number != null)
-            Positioned(
-              top: -15,
-              left: 16,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-                decoration: BoxDecoration(
-                  color: c.azulejo,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
-                  border: Border(
-                    top: BorderSide(color: c.tinta, width: 1.5),
-                    left: BorderSide(color: c.tinta, width: 1.5),
-                    right: BorderSide(color: c.tinta, width: 1.5),
-                  ),
-                ),
-                child: Text(
-                  numeroFicha(story.number!),
-                  style: registro.copyWith(fontSize: 15, height: 1.6, color: c.tinta),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DondePaso extends StatelessWidget {
-  const _DondePaso({required this.story, required this.conTeselas, this.onVigilar});
-
-  final StoryPin story;
-  final bool conTeselas;
-
-  /// «Avisarme de lo nuevo aquí»; nulo donde no hay avisos.
+  /// Sin valor donde no puede haber avisos.
   final VoidCallback? onVigilar;
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final amplio = tamano(context) == Vdl.amplio;
-    final medida = PlacaLugar.medida(story.placeName, MediaQuery.textScalerOf(context));
-    return Semantics(
-      container: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Dónde pasó',
-              style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w800),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            height: amplio ? 300 : 190,
-            decoration: BoxDecoration(
-              border: Border.all(color: c.tinta, width: 2),
-              borderRadius: BorderRadius.circular(2),
-            ),
-            child: ClipRect(
-              child: ExcludeSemantics(
-                child: FlutterMap(
-                  options: MapOptions(
-                    initialCenter: story.point,
-                    initialZoom: 16,
-                    backgroundColor: c.cal,
-                    interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
-                  ),
-                  children: [
-                    if (conTeselas) teselasVdl(context),
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: story.point,
-                          width: medida.width,
-                          height: medida.height,
-                          alignment: Alignment.topCenter,
-                          child: PlacaLugar(nombre: story.placeName, recuento: 1, elegida: true, onTap: () {}),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
+    final letra = Theme.of(context).textTheme;
+    final cuerpo = (story.body ?? '').trim();
+    final parrafos = cuerpo.split(RegExp(r'\n\s*\n')).map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+    final licencia = licenciaLlana(story.license);
+    final estado = story.published ? null : EstadoSello.deStatus(story.status);
+    final narrador = contadaPor(story.narratorName, story.narratorRelation, deceased: story.narratorDeceased);
+    final autor = story.authorName?.trim() ?? '';
+    final secundario = letra.bodyMedium!.copyWith(fontSize: 17, color: c.piedra);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (story.narratorDeceased || estado != null) ...[
           Wrap(
-            spacing: 16,
+            spacing: 10,
+            runSpacing: 10,
             children: [
-              EnlaceDiscreto(
-                etiqueta: 'Ver en el mapa',
-                onPressed: () => irA(Seccion.mapa, lugarId: story.placeId, punto: story.point),
-              ),
-              if (onVigilar != null)
-                EnlaceDiscreto(etiqueta: 'Avisarme de lo nuevo aquí', icono: LucideIcons.bellPlus, onPressed: onVigilar),
+              if (estado != null) Sello(estado),
+              if (story.narratorDeceased) const Sello(EstadoSello.permisoFamilia),
             ],
           ),
+          const SizedBox(height: 12),
         ],
-      ),
+        Semantics(
+          header: true,
+          child: Text(
+            story.title,
+            style: letra.titleLarge!.copyWith(fontSize: 31, height: 1.15, fontWeight: FontWeight.w800),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text([story.placeName, if (decadeLabel(story.decade) case final epoca?) epoca].join(' · '), style: secundario),
+        Text(
+          '${story.narratorDeceased ? 'Lo contaba' : 'Lo cuenta'} '
+          '${contadaPor(story.narratorName, story.narratorRelation, deceased: false)}.'
+          '${autor.isEmpty ? '' : ' Lo guardó $autor.'}',
+          style: secundario,
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: EtiquetaTipo(story.category, color: TipoVisual.de(story.category).texto(Theme.of(context).brightness)),
+        ),
+        if (story.hasAudio) ...[
+          const SizedBox(height: 18),
+          Reproductor(url: story.mediaUrls.first, titulo: story.title, narrador: narrador, empezar: escuchar),
+        ],
+        if (parrafos.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          if (story.hasAudio)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Semantics(
+                header: true,
+                child: Text('Lo que cuenta', style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          SelectionArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (i, p) in parrafos.indexed)
+                  Padding(
+                    padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+                    child: Text(p, style: letra.bodyLarge!.copyWith(fontSize: 21, height: 1.5)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 22),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: licenseLabel(story.license)),
+              TextSpan(text: ' · ${licencia.nombre}'),
+            ],
+          ),
+          style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        Text(licencia.detalle, style: letra.bodySmall!.copyWith(color: c.piedra)),
+        const SizedBox(height: 18),
+        Wrap(
+          spacing: 16,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            EnlaceDiscreto(
+              etiqueta: 'Ver en el mapa',
+              icono: LucideIcons.map,
+              onPressed: () => irA(Seccion.mapa, lugarId: story.placeId, punto: story.point),
+            ),
+            if (onVigilar != null)
+              EnlaceDiscreto(etiqueta: 'Avisarme de lo nuevo aquí', icono: LucideIcons.bellPlus, onPressed: onVigilar),
+            EnlaceDiscreto(etiqueta: 'Copiar el enlace', icono: LucideIcons.link2, onPressed: onCopiar),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(enlacePublico(story.id).replaceFirst(RegExp(r'^https?://'), ''), style: secundario.copyWith(fontSize: 16)),
+        if (onCorregir != null) ...[
+          const SizedBox(height: 16),
+          BotonPlaca(
+            etiqueta: 'Corregir',
+            icono: LucideIcons.penLine,
+            variante: VarianteBoton.secundario,
+            expandir: true,
+            onPressed: onCorregir,
+          ),
+        ],
+      ],
     );
   }
 }
@@ -593,7 +598,7 @@ class _Moderacion extends StatelessWidget {
     ];
     if (acciones.isEmpty) return const SizedBox.shrink();
     return CustomPaint(
-      painter: BordeSello(color: c.filete, discontinuo: true, grosor: 1.5, radio: 2),
+      painter: BordeSello(color: c.filete, discontinuo: true, grosor: 1.5, radio: 14),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -621,81 +626,35 @@ class HistoriaNoEsta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final amplio = tamano(context) == Vdl.amplio;
-    void ir(Seccion s) {
-      Navigator.of(context).popUntil((route) => route.isFirst);
-      irA(s);
-    }
-
-    final botones = [
-      BotonPlaca(
-        etiqueta: 'Abrir el mapa',
-        icono: LucideIcons.map,
-        expandir: !amplio,
-        onPressed: () => ir(Seccion.mapa),
-      ),
-      BotonPlaca(
-        etiqueta: 'Ir al inicio',
-        variante: VarianteBoton.secundario,
-        expandir: !amplio,
-        onPressed: () => ir(Seccion.inicio),
-      ),
-    ];
     return Scaffold(
+      backgroundColor: c.superficie,
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: MargenPagina(
-            ancho: 720,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 30),
-              child: Stack(
-                clipBehavior: Clip.none,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CustomPaint(
-                    painter: BordeSello(color: c.tinta, discontinuo: true, grosor: 1.5, radio: 2),
-                    child: Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.all(1.5),
-                      color: c.azulejo,
-                      padding: EdgeInsets.fromLTRB(22, arribaConPestana(context, 36), 22, 36),
-                      child: Column(
-                        children: [
-                          Icon(LucideIcons.searchX, size: 44, color: c.piedra),
-                          const SizedBox(height: 8),
-                          const TituloPantalla('Esta historia no está'),
-                          const SizedBox(height: 10),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 420),
-                            child: Text(
-                              'Puede que el enlace esté mal copiado o que la hayan retirado del mapa.',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: c.piedra),
-                            ),
-                          ),
-                          const SizedBox(height: 22),
-                          if (amplio)
-                            Wrap(spacing: 10, alignment: WrapAlignment.center, children: botones)
-                          else
-                            Column(children: [botones[0], const SizedBox(height: 10), botones[1]]),
-                        ],
-                      ),
-                    ),
+                  Icon(LucideIcons.searchX, size: 44, color: c.piedra),
+                  const SizedBox(height: 16),
+                  const Center(child: TituloPantalla('Esta historia no está')),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Puede que el enlace esté mal copiado o que la hayan retirado del mapa.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: c.piedra),
                   ),
-                  Positioned(
-                    top: -15,
-                    left: 16,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: c.azulejo,
-                        border: Border(
-                          top: BorderSide(color: c.tinta, width: 1.5),
-                          left: BorderSide(color: c.tinta, width: 1.5),
-                          right: BorderSide(color: c.tinta, width: 1.5),
-                        ),
-                      ),
-                      child: Text('Nº ----', style: registro.copyWith(fontSize: 15, height: 1.6, color: c.tinta)),
-                    ),
+                  const SizedBox(height: 22),
+                  BotonPlaca(
+                    etiqueta: 'Ir al mapa',
+                    icono: LucideIcons.map,
+                    expandir: true,
+                    onPressed: () {
+                      Navigator.of(context).popUntil((ruta) => ruta.isFirst);
+                      irA(Seccion.mapa);
+                    },
                   ),
                 ],
               ),

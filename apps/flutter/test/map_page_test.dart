@@ -10,10 +10,18 @@ import 'package:voces/api.dart';
 import 'package:voces/pages/map_page.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/chinchetas.dart';
 import 'package:voces/ui/ficha.dart';
-import 'package:voces/ui/placa_mapa.dart';
 
-Map<String, dynamic> _historia(int i, {String place = 'plaza', String name = 'Plaza Mayor', bool audio = false}) => {
+Map<String, dynamic> _historia(
+  int i, {
+  String place = 'plaza',
+  String name = 'Plaza Mayor',
+  bool audio = false,
+  String category = 'anecdota',
+  double lat = 40.2,
+  double lng = -3.7,
+}) => {
   'id': 's$i',
   'number': i,
   'title': 'Historia $i',
@@ -22,17 +30,24 @@ Map<String, dynamic> _historia(int i, {String place = 'plaza', String name = 'Pl
   'decade_approx': 1950,
   'license': 'CC-BY-SA-4.0',
   'status': 'published',
-  'category': 'anecdota',
-  'place': {'id': place, 'name': name, 'latitude': 40.2, 'longitude': -3.7},
+  'category': category,
+  'place': {'id': place, 'name': name, 'latitude': lat, 'longitude': lng},
   'media': [
     if (audio) {'id': 'm$i', 'url': '/api/v1/media/m$i', 'duration_seconds': 252},
   ],
 };
 
+/// Otro sitio lo bastante lejos para que no se junte con la plaza.
+Map<String, dynamic> _ancha(int i, {String category = 'anecdota'}) =>
+    _historia(i, place: 'ancha', name: 'Calle Ancha', lat: 42.2, category: category);
+
 class _Llamadas {
   final pedidas = <bool>[];
+  final contadas = <LatLng?>[];
+  final nombres = <String?>[];
   var permiso = 'denied';
   var ajustes = 0;
+  var cuenta = 0;
 }
 
 Future<_Llamadas> _mapa(
@@ -63,7 +78,11 @@ Future<_Llamadas> _mapa(
         body: MapPage(
           api: api,
           conTeselas: false,
-          onLeaveStory: (_, [_]) {},
+          onLeaveStory: (punto, [nombre]) {
+            llamadas.contadas.add(punto);
+            llamadas.nombres.add(nombre);
+          },
+          onCuenta: () => llamadas.cuenta++,
           permiso: () async => llamadas.permiso,
           abrirAjustes: () async => llamadas.ajustes++,
           locate: ({bool ask = true}) async {
@@ -78,53 +97,50 @@ Future<_Llamadas> _mapa(
   return llamadas;
 }
 
+/// Toca y deja pasar la espera del doble toque y la recarga tras el vuelo.
+Future<void> _tocar(WidgetTester tester, Finder que) async {
+  await tester.tap(que);
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('una placa por lugar con su recuento', (tester) async {
-    await _mapa(
-      tester,
-      historias: [
-        _historia(1),
-        _historia(2),
-        _historia(3, place: 'ancha', name: 'Calle Ancha'),
-      ],
-    );
-    expect(find.byType(PlacaLugar), findsNWidgets(2));
+  testWidgets('una chincheta por lugar con su recuento', (tester) async {
+    await _mapa(tester, historias: [_historia(1), _historia(2), _ancha(3)]);
+    expect(find.byType(Chincheta), findsNWidgets(2));
     expect(find.bySemanticsLabel('Plaza Mayor: 2 historias'), findsOneWidget);
     expect(find.bySemanticsLabel('Calle Ancha: 1 historia'), findsOneWidget);
-    expect(find.text('En esta vista '), findsNothing);
-    expect(find.textContaining('En esta vista', findRichText: true), findsOneWidget);
-    expect(find.text('Ver la lista'), findsOneWidget);
-    expect(find.text('© OpenStreetMap'), findsOneWidget);
+    expect(find.text('3 historias en esta zona'), findsOneWidget);
+    expect(find.text('© OpenMapTiles © OpenStreetMap'), findsOneWidget);
+    expect(find.byTooltip('Acercar'), findsNothing);
   });
 
-  testWidgets('al tocar una placa se abre la vista previa y la lista del sitio', (tester) async {
-    await _mapa(tester, historias: [_historia(1, audio: true), _historia(2)]);
-    await tester.tap(find.byType(PlacaLugar));
-    await tester.pumpAndSettle();
+  testWidgets('al tocar una chincheta se ven las historias del sitio', (tester) async {
+    final llamadas = await _mapa(tester, historias: [_historia(1, audio: true), _historia(2)]);
+    await _tocar(tester, find.byType(Chincheta));
     expect(find.text('Plaza Mayor'), findsWidgets);
     expect(find.text('2 historias'), findsOneWidget);
     expect(find.text('Historia 1'), findsOneWidget);
-    expect(find.text('Anécdota · Años 50 · Carmen Ruiz, abuela'), findsOneWidget);
-    expect(find.text('Escuchar · 4:12'), findsOneWidget);
-    await tester.tap(find.text('Ver las 2 historias de este sitio'));
-    await tester.pumpAndSettle();
+    expect(find.text('4:12'), findsOneWidget);
     expect(find.byType(FichaHistoria), findsNWidgets(2));
-    await tester.tap(find.byTooltip('Cerrar la lista'));
-    await tester.pumpAndSettle();
+    expect(find.text('Contar algo de aquí'), findsNothing);
+    await _tocar(tester, find.text('Contar otra de este sitio'));
+    expect(llamadas.contadas, [const LatLng(40.2, -3.7)]);
+    expect(llamadas.nombres, ['Plaza Mayor']);
+    await _tocar(tester, find.byTooltip('Cerrar'));
     expect(find.byType(FichaHistoria), findsNothing);
   });
 
-  testWidgets('«Ver la lista» enseña las historias de la vista', (tester) async {
-    await _mapa(
-      tester,
-      historias: [
-        _historia(1),
-        _historia(2, place: 'ancha', name: 'Calle Ancha'),
-      ],
-    );
-    await tester.tap(find.text('Ver la lista'));
-    await tester.pumpAndSettle();
+  testWidgets('la franja de la hoja abre las historias de la zona', (tester) async {
+    await _mapa(tester, historias: [_historia(1), _ancha(2)]);
+    await _tocar(tester, find.text('2 historias en esta zona'));
     expect(find.byType(FichaHistoria), findsNWidgets(2));
+    expect(find.text('Contar algo de aquí'), findsNothing);
+    await _tocar(tester, find.byTooltip('Cerrar la lista'));
+    expect(find.byType(FichaHistoria), findsNothing);
+    expect(find.text('Contar algo de aquí'), findsOneWidget);
   });
 
   testWidgets('sin conexión lo dice con «Volver a intentarlo»', (tester) async {
@@ -186,29 +202,113 @@ void main() {
   });
 
   testWidgets('tocar un sitio vacío ofrece contar su historia', (tester) async {
-    await _mapa(tester);
+    final llamadas = await _mapa(tester);
+    expect(find.text('Aquí todavía no hay historias'), findsOneWidget);
     await tester.tapAt(const Offset(206, 450));
     // flutter_map espera por si es un doble toque antes de dar el toque simple.
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.text('Aquí todavía no hay historias'), findsOneWidget);
-    expect(find.text('Contar la historia de este sitio'), findsOneWidget);
+    expect(find.text('¿Pasó algo aquí?'), findsOneWidget);
+    expect(find.text('Cuéntalo y quedará marcado en el mapa.'), findsOneWidget);
     expect(find.byType(PinNuevo), findsOneWidget);
+    expect(find.text('Contar algo de aquí'), findsNothing);
+    await tester.tap(find.text('Contarlo aquí'));
+    expect(llamadas.contadas.single, isNotNull);
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     expect(find.byType(PinNuevo), findsNothing);
   });
 
-  testWidgets('en escritorio, panel de 460 con las historias de la vista', (tester) async {
+  testWidgets('en escritorio, panel con las historias de la zona', (tester) async {
     await _mapa(tester, ventana: const Size(1440, 1000), historias: [_historia(1), _historia(2)]);
-    expect(find.textContaining('Historias en esta vista', findRichText: true), findsOneWidget);
+    expect(find.text('2 historias en esta zona'), findsOneWidget);
     expect(find.byType(FichaHistoria), findsNWidgets(2));
-    expect(find.text('Ir a donde estoy'), findsOneWidget);
-    expect(find.text('© colaboradores de OpenStreetMap'), findsOneWidget);
+    expect(find.byTooltip('Cerrar la lista'), findsNothing);
+    expect(find.byTooltip('Ir a donde estoy'), findsOneWidget);
+    expect(find.byTooltip('Acercar'), findsOneWidget);
+    expect(find.text('© OpenMapTiles © OpenStreetMap'), findsOneWidget);
   });
 
   testWidgets('en escritorio sin historias explica cómo contar una', (tester) async {
     await _mapa(tester, ventana: const Size(1440, 1000));
     expect(find.text('Toca el mapa en el sitio donde pasó algo para contarlo.'), findsOneWidget);
   });
+
+  testWidgets('filtrar por tipo cambia chinchetas y recuento, y se puede quitar', (tester) async {
+    await _mapa(
+      tester,
+      historias: [
+        _historia(1),
+        _historia(2),
+        _ancha(3, category: 'leyenda'),
+      ],
+    );
+    await _tocar(tester, find.text('Leyenda'));
+    expect(find.byType(Chincheta), findsOneWidget);
+    expect(find.text('1 historia en esta zona'), findsOneWidget);
+    await _tocar(tester, find.text('Leyenda'));
+    expect(find.byType(Chincheta), findsNWidgets(2));
+    expect(find.text('3 historias en esta zona'), findsOneWidget);
+  });
+
+  testWidgets('los sitios cercanos se agrupan y tocar el círculo acerca el mapa', (tester) async {
+    await _mapa(
+      tester,
+      historias: [
+        _historia(1),
+        _historia(2, place: 'ancha', name: 'Calle Ancha', lng: -3.6),
+      ],
+    );
+    expect(find.byType(CirculoGrupo), findsOneWidget);
+    expect(find.byType(Chincheta), findsNothing);
+    await _tocar(tester, find.byType(CirculoGrupo));
+    expect(find.byType(CirculoGrupo), findsNothing);
+    expect(find.byType(Chincheta), findsNWidgets(2));
+  });
+
+  testWidgets('un grupo que no se puede separar abre su lista', (tester) async {
+    await _mapa(
+      tester,
+      historias: [
+        _historia(1),
+        _historia(2, place: 'fuente', name: 'La Fuente'),
+        _ancha(3),
+      ],
+    );
+    await _tocar(tester, find.byType(CirculoGrupo));
+    expect(find.text('2 historias en este punto'), findsOneWidget);
+    expect(find.byType(FichaHistoria), findsNWidgets(2));
+    expect(find.text('Historia 3'), findsNothing);
+  });
+
+  testWidgets('el botón de cuenta abre la cuenta', (tester) async {
+    final llamadas = await _mapa(tester);
+    await tester.tap(find.byTooltip('Tu cuenta'));
+    expect(llamadas.cuenta, 1);
+  });
+
+  testWidgets('«Contar algo de aquí» de lejos no marca ningún sitio', (tester) async {
+    final llamadas = await _mapa(tester);
+    await tester.tap(find.text('Contar algo de aquí'));
+    expect(llamadas.contadas, [null]);
+  });
+
+  for (final ventana in const [Size(360, 640), Size(1280, 800)]) {
+    testWidgets('sin desbordes a ${ventana.width.toInt()} con la letra al doble', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _mapa(tester, ventana: ventana, historias: [_historia(1, audio: true), _historia(2), _ancha(3)]);
+      expect(tester.takeException(), isNull);
+      if (ventana.width < 1024) {
+        await _tocar(tester, find.text('3 historias en esta zona'));
+        expect(tester.takeException(), isNull);
+        await _tocar(tester, find.byTooltip('Cerrar la lista'));
+      }
+      tester.state<MapPageState>(find.byType(MapPage)).mostrarLugar('plaza', const LatLng(40.2, -3.7));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

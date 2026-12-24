@@ -6,12 +6,11 @@ import 'package:voces/api.dart';
 import 'package:voces/navegacion.dart';
 import 'package:voces/pages/account_page.dart';
 import 'package:voces/pages/contar_page.dart';
-import 'package:voces/pages/home_page.dart';
 import 'package:voces/pages/map_page.dart';
 import 'package:voces/pages/revisar_page.dart';
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.api, this.inicial = Seccion.inicio});
+  const AppShell({super.key, required this.api, this.inicial = Seccion.mapa});
 
   final VocesApi api;
   final Seccion inicial;
@@ -24,10 +23,13 @@ class _AppShellState extends State<AppShell> {
   late Seccion _seccion = widget.inicial;
 
   /// De dónde se vino a «Contar», para volver al salir.
-  Seccion _antesDeContar = Seccion.inicio;
+  Seccion _antesDeContar = Seccion.mapa;
   final _mapKey = GlobalKey<MapPageState>();
   final _contarKey = GlobalKey<ContarPageState>();
   final _pilas = {for (final s in Seccion.values) s: GlobalKey<NavigatorState>()};
+
+  /// Si el mapa tiene algo abierto que Atrás deba cerrar antes de salir.
+  ValueListenable<bool>? _hoja;
 
   NavigatorState? get _pila => _pilas[_seccion]!.currentState;
 
@@ -35,12 +37,23 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     rumbo.addListener(_seguirRumbo);
+    // El estado del mapa no existe hasta que se pinta el primer fotograma.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _hoja = _mapKey.currentState?.hojaAbierta?..addListener(_repintar);
+      _repintar();
+    });
   }
 
   @override
   void dispose() {
     rumbo.removeListener(_seguirRumbo);
+    _hoja?.removeListener(_repintar);
     super.dispose();
+  }
+
+  void _repintar() {
+    if (mounted) setState(() {});
   }
 
   /// Otra pantalla pide ir a una sección o a un lugar del mapa.
@@ -68,15 +81,17 @@ class _AppShellState extends State<AppShell> {
     if (kIsWeb) SystemNavigator.routeInformationUpdated(uri: Uri(path: seccion.ruta));
   }
 
-  /// «Contar la historia de este sitio» desde el mapa.
-  void _contarEn(LatLng punto, [String? nombre]) {
+  /// «Contar una historia» desde el mapa, con o sin sitio ya marcado.
+  void _contarEn(LatLng? punto, [String? nombre]) {
     _ir(Seccion.contar);
+    if (punto == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _contarKey.currentState?.empezarEn(punto, nombre));
   }
 
-  /// Atrás del sistema: en «Contar», el asistente va al paso anterior; si no,
-  /// primero se deshace la pila de la sección y después se vuelve a Inicio.
-  bool get _puedeSalir => _seccion == Seccion.inicio && !(_pila?.canPop() ?? false);
+  /// Atrás del sistema: primero se deshace la pila de la sección; en «Contar»,
+  /// el asistente va al paso anterior; las demás vuelven al mapa, y en el mapa
+  /// se cierra lo que haya abierto antes de salir.
+  bool get _puedeSalir => _seccion == Seccion.mapa && !(_pila?.canPop() ?? false) && !(_hoja?.value ?? false);
 
   void _atras() {
     final pila = _pila;
@@ -84,19 +99,21 @@ class _AppShellState extends State<AppShell> {
       pila.maybePop();
     } else if (_seccion == Seccion.contar) {
       _contarKey.currentState?.atras();
-    } else if (_seccion != Seccion.inicio) {
-      _ir(Seccion.inicio);
+    } else if (_seccion != Seccion.mapa) {
+      _ir(Seccion.mapa);
+    } else {
+      _mapKey.currentState?.cerrarHoja();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget pila(Seccion s, Widget raiz) =>
-        PilaSeccion(navigatorKey: _pilas[s]!, raiz: raiz, onCambio: () => mounted ? setState(() {}) : null);
+    Widget pila(Seccion s, Widget raiz) => PilaSeccion(navigatorKey: _pilas[s]!, raiz: raiz, onCambio: _repintar);
     final cuenta = AccountPage(
       api: widget.api,
       onLeaveStory: () => _ir(Seccion.contar),
       onChanged: () => setState(() {}),
+      onVolver: () => _ir(Seccion.mapa),
     );
     return PopScope(
       canPop: _puedeSalir,
@@ -105,20 +122,18 @@ class _AppShellState extends State<AppShell> {
       },
       child: Armazon(
         seccion: _seccion,
-        onSeccion: _ir,
         moderador: widget.api.account?.canModerate ?? false,
         paginas: {
-          Seccion.inicio: pila(
-            Seccion.inicio,
-            HomePage(api: widget.api, onLeaveStory: () => _ir(Seccion.contar), onOpenMap: () => _ir(Seccion.mapa)),
+          Seccion.mapa: pila(
+            Seccion.mapa,
+            MapPage(key: _mapKey, api: widget.api, onCuenta: () => _ir(Seccion.cuenta), onLeaveStory: _contarEn),
           ),
-          Seccion.mapa: pila(Seccion.mapa, MapPage(key: _mapKey, api: widget.api, onLeaveStory: _contarEn)),
           Seccion.contar: pila(
             Seccion.contar,
             ContarPage(
               key: _contarKey,
               api: widget.api,
-              onSalir: () => _ir(_antesDeContar == Seccion.contar ? Seccion.inicio : _antesDeContar),
+              onSalir: () => _ir(_antesDeContar),
               onVerLoHecho: () => _ir(Seccion.cuenta),
             ),
           ),

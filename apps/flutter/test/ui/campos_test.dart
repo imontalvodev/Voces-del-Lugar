@@ -32,14 +32,13 @@ void main() {
       semantica.dispose();
     });
 
-    testWidgets('borde de 2 tinta, foco de 3 añil hondo y radio 2', (tester) async {
+    testWidgets('borde visible y foco más grueso', (tester) async {
       await montar(tester, const SizedBox(width: 360, child: CampoTexto(etiqueta: 'Título')));
       final deco = tester.widget<TextField>(find.byType(TextField)).decoration!;
       final normal = deco.enabledBorder as OutlineInputBorder;
       final foco = deco.focusedBorder as OutlineInputBorder;
-      expect(normal.borderSide, BorderSide(color: claro.tinta, width: 2));
-      expect(normal.borderRadius, BorderRadius.circular(2));
-      expect(foco.borderSide, BorderSide(color: claro.anilHondo, width: 3));
+      expect(normal.borderSide, BorderSide(color: claro.borde, width: 1.5));
+      expect(foco.borderSide, BorderSide(color: claro.acentoHondo, width: 3));
     });
 
     testWidgets('el error lleva icono y texto en carmín y tiñe el borde', (tester) async {
@@ -53,7 +52,7 @@ void main() {
       expect(find.text('Tiene 5 caracteres. Necesita al menos 8.'), findsOneWidget);
       expect(find.byIcon(LucideIcons.circleAlert), findsOneWidget);
       final normal = tester.widget<TextField>(find.byType(TextField)).decoration!.enabledBorder as OutlineInputBorder;
-      expect(normal.borderSide.color, claro.carmin);
+      expect(normal.borderSide.color, claro.peligro);
     });
 
     testWidgets('lo opcional lo dice al lado de la etiqueta', (tester) async {
@@ -84,7 +83,7 @@ void main() {
       await tester.tap(find.text('Es obligatorio.'));
       await tester.pump();
       expect(marcada, isTrue);
-      expect(decoracion(tester, find.byKey(const Key('casilla-caja'))).color, claro.anil);
+      expect(decoracion(tester, find.byKey(const Key('casilla-caja'))).color, claro.acento);
     });
 
     testWidgets('el lector de pantalla la oye como casilla marcada', (tester) async {
@@ -118,7 +117,7 @@ void main() {
       );
       expect(find.text('Sin permiso, la historia no se puede guardar.'), findsOneWidget);
       final caja = decoracion(tester, find.byKey(const Key('casilla-caja')));
-      expect((caja.border as Border).top.color, claro.carmin);
+      expect((caja.border as Border).top.color, claro.peligro);
     });
   });
 
@@ -150,10 +149,10 @@ void main() {
         ),
       );
       final si = decoracion(tester, find.byKey(const Key('CC-BY-SA-4.0')));
-      expect(si.color, claro.anilVelo);
-      expect((si.border as Border).top.color, claro.anil);
+      expect(si.color, claro.acentoVelo);
+      expect((si.border as Border).top.color, claro.acento);
       final no = decoracion(tester, find.byKey(const Key('CC-BY-4.0')));
-      expect(no.color, claro.azulejo);
+      expect(no.color, claro.superficie);
       expect((no.border as Border).top.color, claro.filete);
 
       await tester.tap(find.textContaining('Citando la fuente', findRichText: true));

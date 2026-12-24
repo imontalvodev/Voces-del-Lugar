@@ -28,15 +28,9 @@ void main() {
     }
   });
 
-  test('Courier Prime va dentro de la app en 400 y 700', () async {
-    final courier = (await families())['CourierPrime'];
-    expect(courier, isNotNull);
-    expect(courier!.map((f) => f.$2), containsAll([400, 700]));
-  });
-
   test('no quedan las letras del diseño anterior', () async {
     final names = (await families()).keys;
-    expect(names.where((n) => n.contains('Bricolage') || n.contains('Instrument')), isEmpty);
+    expect(names.where((n) => n.contains('Bricolage') || n.contains('Instrument') || n.contains('Courier')), isEmpty);
   });
 
   test('ninguna letra se pide por red', () {

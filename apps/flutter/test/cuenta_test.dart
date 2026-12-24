@@ -100,7 +100,6 @@ void main() {
     testWidgets('al crear la cuenta, la contraseña corta dice cuántos caracteres faltan', (tester) async {
       await _montar(tester, _cuenta, responder: (_) async => http.Response('{}', 200));
       await _pulsar(tester, 'Crear una cuenta');
-      expect(find.text('Alta'), findsOneWidget);
       await tester.enterText(find.byType(TextField).at(0), 'Lucía Ortega');
       await tester.enterText(find.byType(TextField).at(1), 'lucia@correo.es');
       await tester.enterText(find.byType(TextField).at(2), 'abuel');
@@ -131,9 +130,9 @@ void main() {
       );
       expect(find.text('Lucía Ortega'), findsOneWidget);
       expect(find.text('Colaboración'), findsOneWidget);
-      expect(find.text('EN REVISIÓN'), findsOneWidget);
-      expect(find.text('PUBLICADA'), findsOneWidget);
-      expect(find.text('RECHAZADA'), findsOneWidget);
+      expect(find.text('En revisión'), findsOneWidget);
+      expect(find.text('Publicada'), findsOneWidget);
+      expect(find.text('Rechazada'), findsOneWidget);
       expect(find.text('Corregir'), findsOneWidget);
       expect(find.text('Ir a revisar'), findsNothing);
       expect(find.text('Salir de la cuenta'), findsOneWidget);
@@ -227,7 +226,8 @@ void main() {
         tester,
         (api) => RevisarPage(api: api),
         rol: 'admin',
-        responder: (_) async => http.Response(jsonEncode([_h('a', 'pending_review', motivo: 'link'), _h('b', 'pending_review')]), 200),
+        responder: (_) async =>
+            http.Response(jsonEncode([_h('a', 'pending_review', motivo: 'link'), _h('b', 'pending_review')]), 200),
       );
       expect(find.text('Lleva un enlace'), findsOneWidget);
       await _pulsar(tester, 'Historia a');

@@ -165,7 +165,7 @@ class _RevisarPageState extends State<RevisarPage> {
               titulo: 'Esta parte es solo para moderadores',
               texto: 'Si crees que deberías tener acceso, escribe a quien coordina Voces del Lugar en tu zona.',
               icono: LucideIcons.lock,
-              accion: BotonPlaca(etiqueta: 'Ir al inicio', onPressed: () => irA(Seccion.inicio)),
+              accion: BotonPlaca(etiqueta: 'Ir al mapa', onPressed: () => irA(Seccion.mapa)),
             ),
           ),
         ),
@@ -192,12 +192,12 @@ class _RevisarPageState extends State<RevisarPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (Navigator.canPop(context))
-                    EnlaceDiscreto(
-                      etiqueta: 'Volver',
-                      icono: LucideIcons.arrowLeft,
-                      onPressed: () => Navigator.pop(context),
-                    ),
+                  // Desde Cuenta se abre encima; con su dirección, es la primera.
+                  EnlaceDiscreto(
+                    etiqueta: 'Volver',
+                    icono: LucideIcons.arrowLeft,
+                    onPressed: () => Navigator.canPop(context) ? Navigator.pop(context) : irA(Seccion.cuenta),
+                  ),
                   if (amplio)
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -277,10 +277,10 @@ class _ColaRevision extends StatelessWidget {
                 child: PlacaPulsable(
                   onPressed: () => onAbrir(h),
                   hunde: false,
-                  radio: 2,
+                  radio: 14,
                   seleccionado: h.id == elegida,
-                  color: h.id == elegida ? c.anilVelo : c.azulejo,
-                  borde: h.id == elegida ? c.anil : c.tinta,
+                  color: h.id == elegida ? c.acentoVelo : c.superficie,
+                  borde: h.id == elegida ? c.acento : c.tinta,
                   alineacion: Alignment.centerLeft,
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -389,9 +389,7 @@ class _Revision extends StatelessWidget {
       container: true,
       label: 'Revisando ${h.title}',
       explicitChildNodes: true,
-      child: TarjetaConPestana(
-        pestana: h.number == null ? 'Nº ----' : numeroFicha(h.number!),
-        padding: EdgeInsets.all(amplio ? 28 : 18),
+      child: Tarjeta(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

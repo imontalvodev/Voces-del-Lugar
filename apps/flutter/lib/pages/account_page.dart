@@ -22,11 +22,12 @@ import 'package:voces/ui/sello.dart';
 /// Cuenta: entrar o crear cuenta y, con sesión, el rol, el ajuste de letra y
 /// «Lo que has dejado» con su estado.
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.api, required this.onChanged, required this.onLeaveStory});
+  const AccountPage({super.key, required this.api, required this.onChanged, required this.onLeaveStory, this.onVolver});
 
   final VocesApi api;
   final VoidCallback onChanged;
   final VoidCallback onLeaveStory;
+  final VoidCallback? onVolver;
 
   @override
   State<AccountPage> createState() => AccountPageState();
@@ -126,8 +127,14 @@ class AccountPageState extends State<AccountPage> {
   @override
   Widget build(BuildContext context) {
     final cuenta = widget.api.account;
+    final volver = widget.onVolver == null
+        ? null
+        : Align(
+            alignment: Alignment.centerLeft,
+            child: EnlaceDiscreto(etiqueta: 'Volver al mapa', icono: LucideIcons.arrowLeft, onPressed: widget.onVolver),
+          );
     if (cuenta == null) {
-      return EntrarPage(
+      final entrar = EntrarPage(
         key: ValueKey(widget.api.sesionCaducada),
         api: widget.api,
         sesionCaducada: widget.api.sesionCaducada,
@@ -135,6 +142,22 @@ class AccountPageState extends State<AccountPage> {
           widget.onChanged();
           reload();
         },
+      );
+      if (volver == null) return entrar;
+      return Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Column(
+          children: [
+            SafeArea(
+              bottom: false,
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: volver),
+            ),
+            Expanded(
+              // El margen de arriba ya lo ha gastado el enlace.
+              child: MediaQuery.removePadding(context: context, removeTop: true, child: entrar),
+            ),
+          ],
+        ),
       );
     }
     final amplio = tamano(context) == Vdl.amplio;
@@ -163,34 +186,40 @@ class AccountPageState extends State<AccountPage> {
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: MargenPagina(
-              child: amplio
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 360,
-                          child: Column(
-                            children: [
-                              tarjeta,
-                              if (ajustes != null) ...[const SizedBox(height: 24), ajustes],
-                              if (ajustesAvisos != null) ...[const SizedBox(height: 24), ajustesAvisos],
-                            ],
-                          ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (volver != null) ...[volver, const SizedBox(height: 8)],
+                  amplio
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 360,
+                              child: Column(
+                                children: [
+                                  tarjeta,
+                                  if (ajustes != null) ...[const SizedBox(height: 24), ajustes],
+                                  if (ajustesAvisos != null) ...[const SizedBox(height: 24), ajustesAvisos],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 40),
+                            Expanded(child: lista),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            tarjeta,
+                            const SizedBox(height: 28),
+                            lista,
+                            if (ajustes != null) ...[const SizedBox(height: 28), ajustes],
+                            if (ajustesAvisos != null) ...[const SizedBox(height: 28), ajustesAvisos],
+                          ],
                         ),
-                        const SizedBox(width: 40),
-                        Expanded(child: lista),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        tarjeta,
-                        const SizedBox(height: 28),
-                        lista,
-                        if (ajustes != null) ...[const SizedBox(height: 28), ajustes],
-                        if (ajustesAvisos != null) ...[const SizedBox(height: 28), ajustesAvisos],
-                      ],
-                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -220,9 +249,7 @@ class _TarjetaCuenta extends StatelessWidget {
       container: true,
       label: 'Tu cuenta',
       explicitChildNodes: true,
-      child: TarjetaConPestana(
-        pestana: 'Cuenta',
-        padding: const EdgeInsets.all(20),
+      child: Tarjeta(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -260,9 +287,9 @@ class _TarjetaCuenta extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: c.anilVelo,
-                  border: Border.all(color: c.anil, width: 2),
-                  borderRadius: BorderRadius.circular(2),
+                  color: c.acentoVelo,
+                  border: Border.all(color: c.acento, width: 2),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -313,9 +340,9 @@ class _Ajustes extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: c.azulejo,
-        border: Border.all(color: c.tinta, width: 1.5),
-        borderRadius: BorderRadius.circular(2),
+        color: c.superficie,
+        border: Border.all(color: c.borde, width: 1.5),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -326,8 +353,8 @@ class _Ajustes extends StatelessWidget {
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
-              border: Border.all(color: c.tinta, width: 2),
-              borderRadius: BorderRadius.circular(2),
+              border: Border.all(color: c.borde, width: 1.5),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: IntrinsicHeight(
               child: Row(
@@ -349,7 +376,7 @@ class _Ajustes extends StatelessWidget {
                           hunde: false,
                           radio: 0,
                           seleccionado: preferencia.value == tamano,
-                          color: preferencia.value == tamano ? c.anil : c.azulejo,
+                          color: preferencia.value == tamano ? c.acento : c.superficie,
                           minimo: const Size(48, 64),
                           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                           child: ExcludeSemantics(
@@ -363,7 +390,7 @@ class _Ajustes extends StatelessWidget {
                                     fontSize: muestra,
                                     height: 1.1,
                                     fontWeight: FontWeight.w800,
-                                    color: preferencia.value == tamano ? c.sobreAnil : c.tinta,
+                                    color: preferencia.value == tamano ? c.sobreAcento : c.tinta,
                                   ),
                                 ),
                                 Text(
@@ -372,7 +399,7 @@ class _Ajustes extends StatelessWidget {
                                   style: letra.bodySmall!.copyWith(
                                     fontSize: 14,
                                     height: 1.2,
-                                    color: preferencia.value == tamano ? c.sobreAnil : c.tinta,
+                                    color: preferencia.value == tamano ? c.sobreAcento : c.tinta,
                                   ),
                                 ),
                               ],

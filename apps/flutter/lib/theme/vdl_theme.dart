@@ -20,36 +20,36 @@ ThemeData vdlTheme(VdlColors c, Brightness b) {
     labelLarge: TextStyle(fontFamily: ui, fontSize: 18, fontWeight: FontWeight.w800), // botón grande
   ).apply(bodyColor: c.tinta, displayColor: c.tinta);
 
-  final borde = BorderSide(color: c.tinta, width: 2);
+  final borde = BorderSide(color: c.borde, width: 1.5);
   return ThemeData(
     useMaterial3: true,
     brightness: b,
-    scaffoldBackgroundColor: c.cal,
+    scaffoldBackgroundColor: c.fondo,
     colorScheme: ColorScheme(
       brightness: b,
-      primary: c.anil,
-      onPrimary: b == Brightness.light ? Colors.white : c.cal,
+      primary: c.acento,
+      onPrimary: c.sobreAcento,
       secondary: c.ocre,
-      onSecondary: c.tinta,
-      error: c.carmin,
-      onError: b == Brightness.light ? Colors.white : c.cal,
-      surface: c.azulejo,
+      onSecondary: c.sobreOcre,
+      error: c.peligro,
+      onError: c.sobrePeligro,
+      surface: c.superficie,
       onSurface: c.tinta,
       surfaceContainerHighest: c.ficha,
-      outline: c.tinta,
+      outline: c.borde,
       outlineVariant: c.filete,
     ),
     textTheme: text,
     extensions: [c],
-    splashFactory: NoSplash.splashFactory, // el «hundido» de 2 px sustituye a la onda
+    splashFactory: NoSplash.splashFactory, // al pulsar se hunde, sin onda
     materialTapTargetSize: MaterialTapTargetSize.padded,
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 56),
         padding: const EdgeInsets.symmetric(horizontal: 22),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
         textStyle: text.labelLarge,
-        backgroundColor: c.anil,
+        backgroundColor: c.acento,
         disabledBackgroundColor: c.filete,
         disabledForegroundColor: c.piedra,
       ),
@@ -57,46 +57,51 @@ ThemeData vdlTheme(VdlColors c, Brightness b) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 56),
-        foregroundColor: c.anil,
-        backgroundColor: c.azulejo,
-        side: BorderSide(color: c.anil, width: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        foregroundColor: c.acento,
+        backgroundColor: c.superficie,
+        side: BorderSide(color: c.acento, width: 2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
         textStyle: text.labelLarge,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: c.azulejo,
+      fillColor: c.superficie,
       contentPadding: const EdgeInsets.all(14),
-      enabledBorder: OutlineInputBorder(borderSide: borde, borderRadius: BorderRadius.circular(2)),
+      enabledBorder: OutlineInputBorder(borderSide: borde, borderRadius: BorderRadius.circular(14)),
       focusedBorder: OutlineInputBorder(
-        borderSide: BorderSide(color: c.anilHondo, width: 3),
-        borderRadius: BorderRadius.circular(2),
+        borderSide: BorderSide(color: c.acentoHondo, width: 3),
+        borderRadius: BorderRadius.circular(14),
       ),
       errorBorder: OutlineInputBorder(
-        borderSide: BorderSide(color: c.carmin, width: 2),
-        borderRadius: BorderRadius.circular(2),
+        borderSide: BorderSide(color: c.peligro, width: 2),
+        borderRadius: BorderRadius.circular(14),
       ),
-      errorStyle: TextStyle(color: c.carmin, fontWeight: FontWeight.w700, fontSize: 16),
+      errorStyle: TextStyle(color: c.peligro, fontWeight: FontWeight.w700, fontSize: 16),
       helperMaxLines: 3,
     ),
     navigationBarTheme: NavigationBarThemeData(
       height: 68,
-      backgroundColor: c.azulejo,
-      indicatorColor: c.anilVelo,
+      backgroundColor: c.superficie,
+      indicatorColor: c.acentoVelo,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: c.azulejo,
-      barrierColor: const Color(0x9E1B1F2A),
-      shape: RoundedRectangleBorder(side: borde, borderRadius: BorderRadius.circular(4)),
+      backgroundColor: c.superficie,
+      barrierColor: c.scrim,
+      shape: RoundedRectangleBorder(side: borde, borderRadius: BorderRadius.circular(16)),
     ),
   );
 }
 
-// Sombra sólida desplazada (sin blurRadius: barata en Flutter web)
+// Sombra suave de lo que flota sobre el mapa
 BoxShadow sombraPlaca(VdlColors c, [double d = 2]) =>
-    BoxShadow(color: c.sombraBoton, offset: Offset(d, d), blurRadius: 0);
+    BoxShadow(color: c.sombraBoton, offset: Offset(0, d), blurRadius: d * 4);
 
-// Courier Prime solo para datos de registro
-const registro = TextStyle(fontFamily: 'CourierPrime', fontSize: 17, height: 1.45, fontWeight: FontWeight.w700);
+// Datos cortos: tiempos, estados, recuentos
+const registro = TextStyle(
+  fontFamily: 'AtkinsonHyperlegibleNext',
+  fontSize: 17,
+  height: 1.45,
+  fontWeight: FontWeight.w700,
+);

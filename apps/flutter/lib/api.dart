@@ -372,9 +372,6 @@ class VocesApi {
     return [for (final row in rows) StoryPin.fromJson(row as Map<String, dynamic>)];
   }
 
-  /// Todo lo publicado. El mapa del mundo entero cabe en un recuadro.
-  Future<List<StoryPin>> archive() => mapStories(-180, -85, 180, 85, limit: 1000);
-
   Future<List<StoryPin>> mine() => _list('/api/v1/stories/mine', auth: true);
 
   /// Lo que espera revisión. Solo para quien modera.

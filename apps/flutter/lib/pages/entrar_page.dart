@@ -98,8 +98,7 @@ class _EntrarPageState extends State<EntrarPage> {
                 if (puedeVolver) EnlaceDiscreto(etiqueta: 'Volver', onPressed: () => Navigator.pop(context, false)),
                 if (tamano(context) != Vdl.amplio) ...[const SizedBox(height: 8), const Marca(pequena: true)],
                 const SizedBox(height: 18),
-                TarjetaConPestana(
-                  pestana: _crear ? 'Alta' : 'Entrada',
+                Tarjeta(
                   child: AutofillGroup(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,

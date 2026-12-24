@@ -4,20 +4,11 @@ import 'dart:ui' show PathMetric;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/story_format.dart';
+import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
-import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/placa.dart';
 
-IconData iconoTipo(String categoria) {
-  return switch (categoria) {
-    'anecdota' => LucideIcons.messageCircle,
-    'leyenda' => LucideIcons.moon,
-    'oficio' => LucideIcons.hammer,
-    'tradicion' => LucideIcons.bell,
-    'evento' => LucideIcons.calendarDays,
-    _ => LucideIcons.circle,
-  };
-}
+IconData iconoTipo(String categoria) => TipoVisual.de(categoria).icono;
 
 /// Chip para elegir o filtrar el tipo de historia. Con [categoria] nula es «Todas».
 class ChipTipo extends StatelessWidget {
@@ -30,19 +21,23 @@ class ChipTipo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final color = elegido ? c.sobreAnil : c.tinta;
+    final color = elegido ? c.superficie : c.tinta;
     final icono = elegido ? LucideIcons.check : (categoria == null ? null : iconoTipo(categoria!));
+    final colorIcono = elegido || categoria == null
+        ? color
+        : TipoVisual.de(categoria!).texto(Theme.of(context).brightness);
     return PlacaPulsable(
       onPressed: onPressed,
       seleccionado: elegido,
-      color: elegido ? c.anil : c.azulejo,
-      borde: elegido ? c.anil : c.tinta,
-      radio: 2,
+      color: elegido ? c.tinta : c.superficie,
+      borde: elegido ? c.tinta : c.borde,
+      anchoBorde: 1.5,
+      radio: 24,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icono != null) ...[Icon(icono, size: 18, color: color), const SizedBox(width: 8)],
+          if (icono != null) ...[Icon(icono, size: 18, color: colorIcono), const SizedBox(width: 8)],
           Text(
             categoria == null ? 'Todas' : categoryLabel(categoria!),
             style: Theme.of(context).textTheme.bodySmall!
@@ -54,7 +49,7 @@ class ChipTipo extends StatelessWidget {
   }
 }
 
-/// Tipo de historia dentro de una ficha: icono y nombre, a máquina.
+/// Tipo de historia: icono y nombre.
 class EtiquetaTipo extends StatelessWidget {
   const EtiquetaTipo(this.categoria, {super.key, this.color});
 
@@ -70,7 +65,7 @@ class EtiquetaTipo extends StatelessWidget {
         Icon(iconoTipo(categoria), size: 17, color: tinta),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(categoryLabel(categoria), style: registro.copyWith(fontSize: 16, color: tinta)),
+          child: Text(categoryLabel(categoria), style: Theme.of(context).textTheme.bodySmall!.copyWith(color: tinta)),
         ),
       ],
     );
@@ -95,9 +90,10 @@ enum EstadoSello {
     return switch (this) {
       enRevision => c.ocreTinta,
       publicada => c.verde,
-      rechazada || permisoFamilia => c.carmin,
+      rechazada => c.peligro,
+      permisoFamilia => c.verde,
       retirada => c.piedra,
-      pendienteSubir => c.anil,
+      pendienteSubir => c.acento,
     };
   }
 
@@ -111,47 +107,49 @@ enum EstadoSello {
   }
 }
 
-/// Sello de estado: borde (discontinuo en revisión y retirada), icono y
-/// palabra en mayúsculas. Girado −3°, quieto.
+/// Sello de estado: píldora de fondo suave con icono y palabra. En revisión,
+/// retirada y pendiente de subir llevan además borde discontinuo.
 class Sello extends StatelessWidget {
-  const Sello(this.estado, {super.key, this.grande = false, this.girado = true});
+  const Sello(this.estado, {super.key, this.grande = false});
 
   final EstadoSello estado;
   final bool grande;
-  final bool girado;
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
     final color = estado.color(c);
-    final sello = CustomPaint(
-      key: const Key('sello-borde'),
-      painter: BordeSello(color: color, discontinuo: estado.discontinuo),
-      child: Container(
-        color: c.azulejo,
-        margin: const EdgeInsets.all(1),
-        padding: grande
-            ? const EdgeInsets.symmetric(horizontal: 9, vertical: 5)
-            : const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(estado.icono, size: grande ? 18 : 16, color: color),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                estado.nombre.toUpperCase(),
-                style: registro.copyWith(fontSize: grande ? 16 : 15, height: 1.15, letterSpacing: 0.3, color: color),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
     return Semantics(
       label: 'Estado: ${estado.nombre}',
       excludeSemantics: true,
-      child: girado ? Transform.rotate(angle: -3 * math.pi / 180, child: sello) : sello,
+      child: CustomPaint(
+        key: const Key('sello-borde'),
+        foregroundPainter: estado.discontinuo ? BordeSello(color: color, discontinuo: true) : null,
+        child: Container(
+          key: const Key('sello-fondo'),
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(color.withValues(alpha: 0.12), c.superficie),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: grande
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+              : const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(estado.icono, size: grande ? 18 : 16, color: color),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  estado.nombre,
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(fontSize: grande ? 16 : 15, height: 1.15, fontWeight: FontWeight.w700, color: color),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -159,7 +157,7 @@ class Sello extends StatelessWidget {
 /// Borde liso o discontinuo: el de los sellos, los bloques de carga y el
 /// estado vacío.
 class BordeSello extends CustomPainter {
-  BordeSello({required this.color, required this.discontinuo, this.grosor = 2, this.radio = 3});
+  BordeSello({required this.color, required this.discontinuo, this.grosor = 2, this.radio = 14});
 
   final Color color;
   final bool discontinuo;

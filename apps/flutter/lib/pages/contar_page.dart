@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
@@ -23,14 +24,14 @@ import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/buscador.dart';
 import 'package:voces/ui/campos.dart';
 import 'package:voces/ui/ficha.dart';
+import 'package:voces/ui/fondo_mapa.dart';
 import 'package:voces/ui/grabador.dart';
 import 'package:voces/ui/pagina.dart';
 import 'package:voces/ui/permiso.dart';
 import 'package:voces/ui/pedir_avisos.dart';
 import 'package:voces/ui/placa.dart';
-import 'package:voces/ui/placa_mapa.dart';
+import 'package:voces/ui/chinchetas.dart';
 import 'package:voces/ui/sello.dart';
-import 'package:voces/ui/teselas.dart';
 
 const _nombresPaso = ['Sitio', 'Historia', 'Quién', 'Permiso'];
 
@@ -58,10 +59,12 @@ class ContarPage extends StatefulWidget {
   State<ContarPage> createState() => ContarPageState();
 }
 
-class ContarPageState extends State<ContarPage> {
+class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMixin {
   Borrador _b = Borrador();
   int _paso = 1;
   final _mapa = MapController();
+  late final AnimationController _vuelo;
+  ({LatLng desde, LatLng hasta, double zoomDesde, double zoomHasta})? _viaje;
   final _sitio = TextEditingController();
   final _titulo = TextEditingController();
   final _epoca = TextEditingController();
@@ -99,6 +102,7 @@ class ContarPageState extends State<ContarPage> {
   @override
   void initState() {
     super.initState();
+    _vuelo = AnimationController(vsync: this, duration: const Duration(milliseconds: 250))..addListener(_volar);
     for (final c in [_sitio, _titulo, _epoca, _texto, _narrador, _parentesco]) {
       c.addListener(_anotar);
     }
@@ -112,6 +116,7 @@ class ContarPageState extends State<ContarPage> {
       c.dispose();
     }
     _desplazamiento.dispose();
+    _vuelo.dispose();
     super.dispose();
   }
 
@@ -153,6 +158,8 @@ class ContarPageState extends State<ContarPage> {
       _grabacion = grabacion;
       _audioPerdido = perdido;
     });
+    final punto = _punto;
+    if (punto != null) _centrar(punto);
   }
 
   /// Empieza en un sitio ya elegido en el mapa («Contar la historia de este sitio»).
@@ -183,11 +190,7 @@ class ContarPageState extends State<ContarPage> {
     });
     if (nombre != null && _sitio.text.trim().isEmpty) _sitio.text = nombre;
     _anotar();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      try {
-        _mapa.move(punto, 17);
-      } catch (_) {}
-    });
+    _centrar(punto);
   }
 
   /// Cada cambio se apunta en el borrador; se guarda en el dispositivo enseguida.
@@ -257,11 +260,7 @@ class ContarPageState extends State<ContarPage> {
       builder: (context) => DialogoVdl(
         titulo: '¿Salir sin guardar?',
         acciones: [
-          BotonPlaca(
-            etiqueta: 'Guardar y seguir luego',
-            expandir: true,
-            onPressed: () => Navigator.pop(context, true),
-          ),
+          BotonPlaca(etiqueta: 'Guardar y seguir luego', expandir: true, onPressed: () => Navigator.pop(context, true)),
           BotonPlaca(
             etiqueta: 'Salir y borrar lo que llevo',
             expandir: true,
@@ -529,56 +528,52 @@ class ContarPageState extends State<ContarPage> {
             children: [
               if (_paso <= 4) _cabecera(context),
               Expanded(
-                child: SingleChildScrollView(
-                  controller: _desplazamiento,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: Padding(
-                        padding: amplio
-                            ? const EdgeInsets.fromLTRB(48, 28, 48, 56)
-                            : const EdgeInsets.fromLTRB(16, 18, 16, 28),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (amplio)
-                              Container(
-                                padding: const EdgeInsets.all(32),
-                                decoration: BoxDecoration(
-                                  color: VdlColors.of(context).azulejo,
-                                  border: Border.all(color: VdlColors.of(context).tinta, width: 1.5),
-                                  borderRadius: BorderRadius.circular(2),
-                                  boxShadow: [
-                                    BoxShadow(color: VdlColors.of(context).sombra, offset: const Offset(4, 4)),
+                child: _paso == 1 && !amplio
+                    ? cuerpo
+                    : SingleChildScrollView(
+                        controller: _desplazamiento,
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 760),
+                            child: Padding(
+                              padding: amplio
+                                  ? const EdgeInsets.fromLTRB(48, 28, 48, 56)
+                                  : const EdgeInsets.fromLTRB(16, 18, 16, 28),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (amplio)
+                                    Tarjeta(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [cuerpo, ?pie],
+                                      ),
+                                    )
+                                  else
+                                    cuerpo,
+                                  if (!amplio && _paso == 4 && moderador) ...[
+                                    const SizedBox(height: 16),
+                                    BotonPlaca(
+                                      etiqueta: 'Guardar y publicar en el mapa',
+                                      variante: VarianteBoton.secundario,
+                                      expandir: true,
+                                      onPressed: _guardando ? null : () => _guardar(publicar: true),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Solo para moderadores.',
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context).textTheme.bodySmall!
+                                          .copyWith(fontSize: 15, color: VdlColors.of(context).piedra),
+                                    ),
                                   ],
-                                ),
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [cuerpo, ?pie]),
-                              )
-                            else
-                              cuerpo,
-                            if (!amplio && _paso == 4 && moderador) ...[
-                              const SizedBox(height: 16),
-                              BotonPlaca(
-                                etiqueta: 'Guardar y publicar en el mapa',
-                                variante: VarianteBoton.secundario,
-                                expandir: true,
-                                onPressed: _guardando ? null : () => _guardar(publicar: true),
+                                ],
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Solo para moderadores.',
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodySmall!
-                                    .copyWith(fontSize: 15, color: VdlColors.of(context).piedra),
-                              ),
-                            ],
-                          ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                ),
               ),
             ],
           ),
@@ -596,8 +591,8 @@ class ContarPageState extends State<ContarPage> {
       decoration: amplio
           ? null
           : BoxDecoration(
-              color: c.cal,
-              border: Border(bottom: BorderSide(color: c.filete, width: 1.5)),
+              color: c.fondo,
+              border: Border(bottom: BorderSide(color: c.filete)),
             ),
       child: Center(
         child: ConstrainedBox(
@@ -607,11 +602,16 @@ class ContarPageState extends State<ContarPage> {
             children: [
               Row(
                 children: [
-                  if (amplio) ...[const Marca(), const SizedBox(width: 16)],
                   Expanded(
-                    child: Text(
-                      'Contar una historia',
-                      style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w800),
+                    // En una sola línea: con la letra al doble, la cabecera no
+                    // puede quitarle el sitio al mapa.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Contar una historia',
+                        style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
                   EnlaceDiscreto(etiqueta: 'Salir', icono: LucideIcons.x, onPressed: _salir),
@@ -674,15 +674,15 @@ class ContarPageState extends State<ContarPage> {
         margin: const EdgeInsets.only(top: 28),
         padding: const EdgeInsets.only(top: 16),
         decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: c.filete, width: 1.5)),
+          border: Border(top: BorderSide(color: c.filete)),
         ),
         child: fila,
       );
     }
     return Container(
       decoration: BoxDecoration(
-        color: c.azulejo,
-        border: Border(top: BorderSide(color: c.tinta, width: 2)),
+        color: c.superficie,
+        border: Border(top: BorderSide(color: c.filete)),
       ),
       child: SafeArea(
         top: false,
@@ -693,126 +693,234 @@ class ContarPageState extends State<ContarPage> {
 
   // ---- Paso 1: Sitio ----
 
-  Widget _pasoSitio(BuildContext context) {
+  /// Guarda como sitio el centro del mapa, si está lo bastante cerca para
+  /// distinguir la calle.
+  void _fijar() {
+    final camara = _mapa.camera;
+    final centro = camara.zoom >= 14 ? camara.center : null;
+    _cambiar(() {
+      _b
+        ..lat = centro?.latitude
+        ..lng = centro?.longitude;
+    });
+  }
+
+  void _mover(LatLng centro, double zoom) {
+    _vuelo.stop();
+    _mapa.move(centro, zoom);
+    _fijar();
+  }
+
+  void _tocar(LatLng p) {
+    _vuelo.stop();
+    final camara = _mapa.camera;
+    final zoom = camara.zoom < 14 ? 17.0 : camara.zoom;
+    _cambiar(() {
+      _b
+        ..lat = p.latitude
+        ..lng = p.longitude;
+    });
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _mapa.move(p, zoom);
+      return;
+    }
+    _viaje = (desde: camara.center, hasta: p, zoomDesde: camara.zoom, zoomHasta: zoom);
+    _vuelo.forward(from: 0);
+  }
+
+  void _volar() {
+    final v = _viaje;
+    if (v == null || _paso != 1) return;
+    final t = curvaVdl.transform(_vuelo.value);
+    _mapa.move(
+      LatLng(
+        v.desde.latitude + (v.hasta.latitude - v.desde.latitude) * t,
+        v.desde.longitude + (v.hasta.longitude - v.desde.longitude) * t,
+      ),
+      v.zoomDesde + (v.zoomHasta - v.zoomDesde) * t,
+    );
+  }
+
+  void _centrar(LatLng punto) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _vuelo.stop();
+      try {
+        _mapa.move(punto, 17);
+      } catch (_) {}
+    });
+  }
+
+  Widget _mapaSitio(BuildContext context) {
     final c = VdlColors.of(context);
-    final letra = Theme.of(context).textTheme;
     final punto = _punto;
-    final amplio = tamano(context) == Vdl.amplio;
-    final error = _intentoSitio && punto == null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const TituloPantalla('¿Dónde pasó?'),
-        const Entradilla('Toca el mapa en el sitio exacto. Puedes acercarte con los botones + y −.'),
-        const SizedBox(height: 14),
-        BuscadorLugares(api: widget.api, onLugar: (lugar) => _mapa.move(lugar.point, lugar.isSettlement ? 15 : 17)),
-        const SizedBox(height: 12),
-        Container(
-          height: amplio ? 420 : 300,
-          decoration: BoxDecoration(
-            border: Border.all(color: error ? c.carmin : c.tinta, width: 2),
-            borderRadius: BorderRadius.circular(2),
-          ),
-          child: ClipRect(
-            child: Stack(
-              children: [
-                Semantics(
-                  label: 'Mapa: toca donde pasó la historia',
-                  child: FlutterMap(
-                    mapController: _mapa,
-                    options: MapOptions(
-                      initialCenter: punto ?? const LatLng(40.2, -3.7),
-                      initialZoom: punto == null ? 6 : 17,
-                      backgroundColor: c.cal,
-                      onTap: (_, p) => _cambiar(() {
-                        _b
-                          ..lat = p.latitude
-                          ..lng = p.longitude;
-                      }),
-                    ),
-                    children: [
-                      if (widget.conTeselas) teselasVdl(context),
-                      MarkerLayer(
-                        markers: [
-                          if (punto != null)
-                            Marker(
-                              point: punto,
-                              width: PinNuevo.medida.width,
-                              height: PinNuevo.medida.height,
-                              alignment: const Alignment(0, -0.37),
-                              child: const PinNuevo(),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
+    return LayoutBuilder(
+      builder: (context, medidas) => Stack(
+        children: [
+          Positioned.fill(
+            child: Semantics(
+              label: 'Mapa: muévelo hasta donde pasó la historia',
+              child: FlutterMap(
+                mapController: _mapa,
+                options: MapOptions(
+                  initialCenter: punto ?? const LatLng(40.2, -3.7),
+                  initialZoom: punto == null ? 6 : 17,
+                  backgroundColor: c.fondo,
+                  cameraConstraint: limiteMundo,
+                  interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                  onTap: (_, p) => _tocar(p),
+                  onMapEvent: (e) {
+                    if (e is MapEventMoveStart || e is MapEventDoubleTapZoomStart || e is MapEventScrollWheelZoom) {
+                      _vuelo.stop();
+                    }
+                    if (e is MapEventMoveEnd ||
+                        e is MapEventFlingAnimationEnd ||
+                        e is MapEventDoubleTapZoomEnd ||
+                        e is MapEventScrollWheelZoom ||
+                        e.source == MapEventSource.keyboard) {
+                      _fijar();
+                    }
+                  },
                 ),
-                Positioned(
-                  right: 10,
-                  top: 10,
-                  child: _ZoomMini(
-                    onZoom: (d) {
-                      final cam = _mapa.camera;
-                      _mapa.move(cam.center, (cam.zoom + d).clamp(3.0, 18.5));
-                    },
-                  ),
-                ),
-                if (punto == null)
-                  Positioned(
-                    left: 10,
-                    right: 80,
-                    bottom: 10,
-                    // El mapa ya lo dice en su etiqueta; aquí solo se ve.
-                    child: IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: c.azulejo,
-                            border: Border.all(color: c.tinta, width: 1.5),
-                          ),
-                          child: Text(
-                            'Toca el mapa para marcar el sitio',
-                            style: letra.bodySmall!.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                const Positioned(right: 0, bottom: 0, child: _AtribucionMini()),
-              ],
+                children: [if (widget.conTeselas) const FondoMapa()],
+              ),
             ),
           ),
-        ),
-        if (error) ...[const SizedBox(height: 8), const MensajeError('Marca en el mapa dónde pasó.')],
-        if (punto != null) ...[
-          const SizedBox(height: 8),
-          Semantics(
-            liveRegion: true,
-            child: Row(
-              children: [
-                Icon(LucideIcons.mapPin, size: 20, color: c.ocreTinta),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Sitio marcado. Si no es ahí, toca otra vez.',
-                    style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700),
-                  ),
+          // La punta del pin cae justo en el centro del mapa.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Center(
+                child: FractionalTranslation(
+                  translation: const Offset(0, -0.5),
+                  child: Opacity(opacity: punto == null ? 0.4 : 1, child: const PinNuevo()),
                 ),
-              ],
+              ),
+            ),
+          ),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Align(alignment: Alignment.bottomLeft, child: AtribucionMapa()),
+          ),
+          Positioned(
+            right: 14,
+            bottom: 28,
+            child: _ZoomMini(
+              direccion: medidas.maxHeight < 260 ? Axis.horizontal : Axis.vertical,
+              onZoom: (d) {
+                final camara = _mapa.camera;
+                _mover(camara.center, (camara.zoom + d).clamp(3.0, 18.5));
+              },
+            ),
+          ),
+          Positioned(
+            left: 14,
+            right: 14,
+            top: 14,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: medidas.maxHeight - 14),
+              child: SingleChildScrollView(
+                clipBehavior: Clip.none,
+                child: BuscadorLugares(
+                  api: widget.api,
+                  onLugar: (lugar) => _mover(lugar.point, lugar.isSettlement ? 15 : 17),
+                ),
+              ),
             ),
           ),
         ],
-        const SizedBox(height: 20),
-        CampoTexto(
-          etiqueta: '¿Cómo lo llamáis allí?',
-          ayuda: 'Por ejemplo: «el lavadero», «la casa de la esquina».',
-          controller: _sitio,
-          maximo: 160,
-          error: _intentoSitio && _sitio.text.trim().isEmpty ? 'Escribe el nombre del sitio.' : null,
-          onChanged: (_) => setState(() {}),
-        ),
-      ],
+      ),
+    );
+  }
+
+  List<Widget> _datosSitio(BuildContext context) {
+    final c = VdlColors.of(context);
+    final letra = Theme.of(context).textTheme;
+    final destacado = letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700);
+    return [
+      const TituloPantalla('¿Dónde pasó?'),
+      const Entradilla('Mueve el mapa hasta el sitio.'),
+      const SizedBox(height: 8),
+      if (_punto != null)
+        Semantics(
+          liveRegion: true,
+          child: Row(
+            children: [
+              Icon(LucideIcons.mapPin, size: 20, color: c.ocreTinta),
+              const SizedBox(width: 6),
+              Expanded(child: Text('Sitio marcado', style: destacado)),
+            ],
+          ),
+        )
+      else if (_intentoSitio)
+        const MensajeError('Acerca el mapa hasta ver la calle.')
+      else
+        Text('Acerca el mapa hasta ver la calle.', style: destacado),
+      const SizedBox(height: 16),
+      CampoTexto(
+        etiqueta: '¿Cómo lo llamáis allí?',
+        ayuda: 'Por ejemplo: «el lavadero», «la casa de la esquina».',
+        controller: _sitio,
+        maximo: 160,
+        error: _intentoSitio && _sitio.text.trim().isEmpty ? 'Escribe el nombre del sitio.' : null,
+        onChanged: (_) => setState(() {}),
+      ),
+    ];
+  }
+
+  Widget _pasoSitio(BuildContext context) {
+    final c = VdlColors.of(context);
+    if (tamano(context) == Vdl.amplio) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox(height: 460, child: _mapaSitio(context)),
+          ),
+          const SizedBox(height: 20),
+          ..._datosSitio(context),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, medidas) {
+        // Con el teclado abierto puede no caber: el mapa no baja de 160 y el
+        // conjunto se desplaza.
+        final alto = math.max(medidas.maxHeight, 300.0);
+        return SingleChildScrollView(
+          physics: const NeverScrollableScrollPhysics(),
+          child: SizedBox(
+            height: alto,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _mapaSitio(context)),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: math.min(alto * 0.55, alto - 160)),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: c.superficie,
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                      boxShadow: [BoxShadow(color: c.sombraBoton, offset: const Offset(0, -2), blurRadius: 12)],
+                    ),
+                    child: SingleChildScrollView(
+                      controller: _desplazamiento,
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _datosSitio(context),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -968,7 +1076,8 @@ class ContarPageState extends State<ContarPage> {
           Aviso(
             tono: TonoAviso.error,
             titulo: 'No se ha podido guardar',
-            texto: _motivoError ?? _avisoServidor ?? 'Tu historia sigue aquí, no se ha perdido nada. Revisa la conexión.',
+            texto:
+                _motivoError ?? _avisoServidor ?? 'Tu historia sigue aquí, no se ha perdido nada. Revisa la conexión.',
             accion: _motivoError == null
                 ? BotonPlaca(
                     etiqueta: 'Volver a intentarlo',
@@ -997,9 +1106,9 @@ class ContarPageState extends State<ContarPage> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           decoration: BoxDecoration(
-            color: c.azulejo,
-            border: Border.all(color: sinPermiso ? c.carmin : c.tinta, width: 2),
-            borderRadius: BorderRadius.circular(2),
+            color: c.superficie,
+            border: Border.all(color: sinPermiso ? c.peligro : c.borde, width: 2),
+            borderRadius: BorderRadius.circular(14),
           ),
           child: Casilla(
             marcada: _b.permiso,
@@ -1123,9 +1232,9 @@ class BarraPasos extends StatelessWidget {
                       Container(
                         height: 8,
                         decoration: BoxDecoration(
-                          color: i <= paso ? c.anil : c.filete,
+                          color: i <= paso ? c.acento : c.filete,
                           borderRadius: BorderRadius.circular(1),
-                          border: i == paso ? Border.all(color: c.anilHondo, width: 2) : null,
+                          border: i == paso ? Border.all(color: c.acentoHondo, width: 2) : null,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -1173,8 +1282,8 @@ class _Modos extends StatelessWidget {
       label: 'Cómo la cuentas',
       child: Container(
         decoration: BoxDecoration(
-          border: Border.all(color: c.tinta, width: 2),
-          borderRadius: BorderRadius.circular(2),
+          border: Border.all(color: c.borde, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -1191,7 +1300,7 @@ class _Modos extends StatelessWidget {
                           hunde: false,
                           radio: 0,
                           seleccionado: modo == id,
-                          color: modo == id ? c.anil : c.azulejo,
+                          color: modo == id ? c.acento : c.superficie,
                           minimo: const Size(48, 64),
                           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
                           child: DecoratedBox(
@@ -1199,7 +1308,7 @@ class _Modos extends StatelessWidget {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(icono, size: 22, color: modo == id ? c.sobreAnil : c.tinta),
+                                Icon(icono, size: 22, color: modo == id ? c.sobreAcento : c.tinta),
                                 const SizedBox(height: 2),
                                 Text(
                                   nombre,
@@ -1207,7 +1316,7 @@ class _Modos extends StatelessWidget {
                                   style: letra.bodySmall!.copyWith(
                                     height: 1.2,
                                     fontWeight: modo == id ? FontWeight.w800 : FontWeight.w600,
-                                    color: modo == id ? c.sobreAnil : c.tinta,
+                                    color: modo == id ? c.sobreAcento : c.tinta,
                                   ),
                                 ),
                               ],
@@ -1243,9 +1352,9 @@ class _Adjunto extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: c.azulejo,
-          border: Border.all(color: c.tinta, width: 2),
-          borderRadius: BorderRadius.circular(2),
+          color: c.superficie,
+          border: Border.all(color: c.borde, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           children: [
@@ -1269,12 +1378,12 @@ class _Adjunto extends StatelessWidget {
       );
     }
     return CustomPaint(
-      painter: BordeSello(color: c.tinta, discontinuo: true, radio: 2),
+      painter: BordeSello(color: c.tinta, discontinuo: true, radio: 14),
       child: PlacaPulsable(
         onPressed: onElegir,
         hunde: false,
-        radio: 2,
-        color: c.azulejo,
+        radio: 14,
+        color: c.superficie,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 26),
         child: Column(
           children: [
@@ -1290,64 +1399,36 @@ class _Adjunto extends StatelessWidget {
 }
 
 class _ZoomMini extends StatelessWidget {
-  const _ZoomMini({required this.onZoom});
+  const _ZoomMini({required this.direccion, required this.onZoom});
 
+  final Axis direccion;
   final ValueChanged<double> onZoom;
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: c.azulejo,
-        border: Border.all(color: c.tinta, width: 2),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Tooltip(
-            message: 'Acercar',
-            excludeFromSemantics: true,
-            child: PlacaPulsable(
-              onPressed: () => onZoom(1),
-              etiqueta: 'Acercar',
-              radio: 0,
-              minimo: const Size(48, 48),
-              child: Icon(LucideIcons.plus, size: 24, color: c.tinta),
-            ),
-          ),
-          Container(width: 48, height: 1.5, color: c.filete),
-          Tooltip(
-            message: 'Alejar',
-            excludeFromSemantics: true,
-            child: PlacaPulsable(
-              onPressed: () => onZoom(-1),
-              etiqueta: 'Alejar',
-              radio: 0,
-              minimo: const Size(48, 48),
-              child: Icon(LucideIcons.minus, size: 24, color: c.tinta),
-            ),
-          ),
-        ],
+    Widget boton(String etiqueta, IconData icono, double paso) => DecoratedBox(
+      decoration: BoxDecoration(color: c.superficie, shape: BoxShape.circle, boxShadow: [sombraPlaca(c)]),
+      child: Tooltip(
+        message: etiqueta,
+        excludeFromSemantics: true,
+        child: PlacaPulsable(
+          onPressed: () => onZoom(paso),
+          etiqueta: etiqueta,
+          radio: 24,
+          minimo: const Size(48, 48),
+          child: Icon(icono, size: 24, color: c.tinta),
+        ),
       ),
     );
-  }
-}
-
-class _AtribucionMini extends StatelessWidget {
-  const _AtribucionMini();
-
-  @override
-  Widget build(BuildContext context) {
-    final c = VdlColors.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      color: c.azulejo,
-      child: Text(
-        '© OpenStreetMap',
-        style: TextStyle(fontFamily: 'AtkinsonHyperlegibleNext', fontSize: 13, color: c.piedra),
-      ),
+    return Flex(
+      direction: direccion,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        boton('Acercar', LucideIcons.plus, 1),
+        const SizedBox(width: 8, height: 8),
+        boton('Alejar', LucideIcons.minus, -1),
+      ],
     );
   }
 }
