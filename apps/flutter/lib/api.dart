@@ -44,6 +44,10 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+class ContrasenaCambiada extends ApiException {
+  ContrasenaCambiada() : super('Contraseña cambiada. Ya puedes entrar con ella.');
+}
+
 class Account {
   Account({required this.token, required this.displayName, required this.role, required this.email, this.id = ''});
   final String token;
@@ -76,6 +80,9 @@ class StoryPin {
     this.narratorDeceased = false,
     this.audioSeconds,
     this.createdAt,
+    this.approximate = false,
+    this.consentBy,
+    this.denuncias = const [],
   });
 
   final String id;
@@ -113,6 +120,17 @@ class StoryPin {
   int? get segundosAudio => audioSeconds ?? (hasAudio ? Duraciones.de(mediaUrls.first) : null);
   final DateTime? createdAt;
 
+  /// El punto es solo la zona: el exacto no se guardó.
+  final bool approximate;
+
+  /// Quién dio el permiso: `self`, `narrator` o `family`.
+  final String? consentBy;
+
+  final List<({String motivo, String? detalle})> denuncias;
+
+  /// La retiró quien la contó.
+  bool get withdrawn => reviewReason == 'withdrawn';
+
   bool get hasAudio => mediaUrls.isNotEmpty;
 
   bool get published => status == 'published';
@@ -142,6 +160,12 @@ class StoryPin {
       narratorDeceased: json['narrator_deceased'] as bool? ?? false,
       audioSeconds: media.isEmpty ? null : (media.first as Map<String, dynamic>)['duration_seconds'] as int?,
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
+      approximate: place['approximate'] as bool? ?? false,
+      consentBy: json['consent_by'] as String?,
+      denuncias: [
+        for (final item in json['reports'] as List<dynamic>? ?? [])
+          (motivo: (item as Map<String, dynamic>)['reason'] as String, detalle: item['detail'] as String?),
+      ],
     );
   }
 }
@@ -352,6 +376,48 @@ class VocesApi {
     await _keep(email, jsonDecode(response.body)['access_token'] as String);
   }
 
+  /// Pide el código para cambiar la contraseña olvidada.
+  Future<void> forgotPassword(String email) async {
+    final response = await _limite(
+      _http.post(
+        Uri.parse('$apiBase/api/v1/auth/forgot'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email}),
+      ),
+    );
+    _expect(response);
+  }
+
+  /// Cambia la contraseña con el código recibido y deja la sesión abierta.
+  Future<void> resetPassword(String email, String code, String password) async {
+    final response = await _limite(
+      _http.post(
+        Uri.parse('$apiBase/api/v1/auth/reset'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email, 'code': code, 'password': password}),
+      ),
+    );
+    _expect(response);
+    try {
+      await _keep(email, jsonDecode(response.body)['access_token'] as String);
+    } catch (_) {
+      throw ContrasenaCambiada();
+    }
+  }
+
+  /// Borra la cuenta. Con la clave mal, la sesión sigue abierta.
+  Future<void> deleteAccount(String password, {required bool keepStories}) async {
+    final response = await _limite(
+      _http.post(
+        Uri.parse('$apiBase/api/v1/auth/me/delete'),
+        headers: _jsonAuth,
+        body: jsonEncode({'password': password, 'keep_stories': keepStories}),
+      ),
+    );
+    _expect(response);
+    await logout();
+  }
+
   Future<void> logout() async {
     account = null;
     final prefs = await SharedPreferences.getInstance();
@@ -413,6 +479,8 @@ class VocesApi {
     required LatLng point,
     String category = 'anecdota',
     int? decade,
+    bool approximate = false,
+    String? consentBy,
   }) async {
     final response = await _limite(
       _http.put(
@@ -428,7 +496,14 @@ class VocesApi {
           'narrator_deceased': deceased,
           'license': license,
           'category': category,
-          'place': {'name': placeName, 'place_type': 'otro', 'latitude': point.latitude, 'longitude': point.longitude},
+          'consent_by': ?consentBy,
+          'place': {
+            'name': placeName,
+            'place_type': 'otro',
+            'latitude': point.latitude,
+            'longitude': point.longitude,
+            'approximate': approximate,
+          },
         }),
       ),
     );
@@ -456,6 +531,33 @@ class VocesApi {
 
   /// Saca una historia del mapa y la devuelve a revisión.
   Future<StoryPin> unpublish(String storyId) => _act(storyId, 'unpublish');
+
+  /// Quien la contó la retira: deja de verla nadie más.
+  Future<StoryPin> withdraw(String storyId) => _act(storyId, 'withdraw');
+
+  /// Deshace la retirada.
+  Future<StoryPin> restoreStory(String storyId) => _act(storyId, 'restore');
+
+  /// Borra la historia del todo.
+  Future<void> deleteStory(String storyId) async {
+    final response = await _limite(_http.delete(Uri.parse('$apiBase/api/v1/stories/$storyId'), headers: _auth));
+    _expect(response);
+    _touched();
+  }
+
+  /// Avisa de un problema. Se puede sin haber entrado.
+  Future<void> reportStory(String storyId, {required String reason, String? detail}) async {
+    final response = await _limite(
+      _http.post(
+        Uri.parse('$apiBase/api/v1/stories/$storyId/report'),
+        headers: account == null ? const {'Content-Type': 'application/json'} : _jsonAuth,
+        body: jsonEncode({'reason': reason, 'detail': ?detail}),
+      ),
+    );
+    _expect(response);
+    // Puede haberla escondido.
+    _touched();
+  }
 
   /// Quien la escribió la corrige mientras sigue en revisión.
   Future<StoryPin> updateStory(

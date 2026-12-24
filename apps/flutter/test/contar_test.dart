@@ -16,6 +16,7 @@ import 'package:voces/api.dart';
 import 'package:voces/avisos_push.dart';
 import 'package:voces/borrador.dart';
 import 'package:voces/pages/contar_page.dart';
+import 'package:voces/ui/campos.dart';
 import 'package:voces/permisos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
@@ -164,10 +165,70 @@ Future<void> _rellenar(WidgetTester tester) async {
   await _pulsar(tester, 'Anécdota');
   await _pulsar(tester, 'Siguiente: quién la cuenta');
   await _pulsar(tester, 'Siguiente: permiso');
+  await _pulsar(tester, 'Quien la cuenta');
   await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
 }
 
 void main() {
+  testWidgets('con solo la zona se envía el punto redondeado', (tester) async {
+    final clave = GlobalKey<ContarPageState>();
+    final llamadas = await _asistente(tester, clave: clave);
+    await clave.currentState!.empezarEn(const LatLng(40.34567, -3.61234), 'El barrio');
+    await tester.pumpAndSettle();
+    await _pulsar(tester, 'Mostrar solo la zona');
+    await _pulsar(tester, 'Siguiente: historia');
+    await _pulsar(tester, 'Escribir');
+    await tester.enterText(find.byType(TextField).at(0), 'Allí se lavaba.');
+    await tester.enterText(find.byType(TextField).at(1), 'El lavadero viejo');
+    await _pulsar(tester, 'Anécdota');
+    await _pulsar(tester, 'Siguiente: quién la cuenta');
+    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Quien la cuenta');
+    await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
+    await _pulsar(tester, 'Guardar la historia');
+
+    final cuerpo = jsonDecode(llamadas.peticiones.single.body) as Map<String, dynamic>;
+    final lugar = cuerpo['place'] as Map;
+    expect(lugar['approximate'], isTrue);
+    expect([lugar['latitude'], lugar['longitude']], [40.35, -3.61]);
+  });
+
+  testWidgets('la opción de quien la cuenta se envía como consent_by', (tester) async {
+    final llamadas = await _asistente(tester);
+    await _rellenar(tester);
+    await _pulsar(tester, 'Guardar la historia');
+
+    final cuerpo = jsonDecode(llamadas.peticiones.single.body) as Map<String, dynamic>;
+    expect(cuerpo['consent_by'], 'narrator');
+  });
+
+  testWidgets('con fallecido solo cabe la familia', (tester) async {
+    await _asistente(tester);
+    await _rellenar(tester);
+    await _pulsar(tester, 'Atrás');
+    await _pulsar(tester, 'Ya ha fallecido');
+    await _pulsar(tester, 'Siguiente: permiso');
+
+    expect(find.text('Su familia'), findsOneWidget);
+    expect(find.text('Quien la cuenta'), findsNothing);
+    expect(find.text('Es mi propia historia'), findsNothing);
+    // El permiso que se marcó era otro: hay que volver a darlo.
+    final casilla = find.widgetWithText(Casilla, 'Su familia me ha dado permiso para publicarla');
+    expect(tester.widget<Casilla>(casilla).marcada, isFalse);
+  });
+
+  testWidgets('sin decir quién da el permiso no se guarda', (tester) async {
+    final llamadas = await _asistente(tester);
+    await _rellenar(tester);
+    await _pulsar(tester, 'Atrás');
+    await _pulsar(tester, 'Ya ha fallecido');
+    await _pulsar(tester, 'Ya ha fallecido');
+    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Guardar la historia');
+
+    expect(find.text('Elige quién da el permiso.'), findsOneWidget);
+    expect(llamadas.peticiones, isEmpty);
+  });
   testWidgets('el asistente completo guarda la historia con todo lo contado', (tester) async {
     final llamadas = await _asistente(tester);
     expect(find.text('¿Dónde pasó?'), findsOneWidget);
@@ -406,6 +467,7 @@ void main() {
     await _pulsar(tester, 'Leyenda');
     await _pulsar(tester, 'Siguiente: quién la cuenta');
     await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Quien la cuenta');
     await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
     await _pulsar(tester, 'Guardar la historia');
     expect(find.text('Para dejar historias y ver en qué estado están.'), findsOneWidget);
@@ -577,6 +639,7 @@ void main() {
     await _pulsar(tester, 'Anécdota');
     await _pulsar(tester, 'Siguiente: quién la cuenta');
     await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Quien la cuenta');
     await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
     await _pulsar(tester, 'Guardar la historia');
     expect(llamadas.peticiones, hasLength(2));
@@ -671,5 +734,26 @@ void main() {
     expect(find.text('Gracias. Tu historia está guardada.'), findsNothing);
     expect(find.textContaining('ya se publicó con lo que mandaste'), findsOneWidget);
     expect((await Borrador.cargar())!.titulo, 'La noche que se heló la fuente');
+  });
+
+  testWidgets('contar otra en un sitio con zona sigue siendo zona', (tester) async {
+    final clave = GlobalKey<ContarPageState>();
+    await _asistente(tester, clave: clave);
+    clave.currentState!.empezarEn(const LatLng(40.35, -3.61), 'El barrio', aproximado: true).ignore();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Casilla>(find.widgetWithText(Casilla, 'Mostrar solo la zona')).marcada, isTrue);
+    expect(find.byType(CircleLayer), findsOneWidget);
+  });
+
+  testWidgets('al borrar la cuenta no queda nada de lo que se estaba contando', (tester) async {
+    await _asistente(
+      tester,
+      borrador: Borrador(lat: 40.3, lng: -3.6, sitio: 'El lavadero', titulo: 'La riada'),
+    );
+    expect(find.text('El lavadero'), findsOneWidget);
+    Borrador.olvidar().ignore();
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.text('El lavadero'), findsNothing);
+    expect(await Borrador.cargar(), isNull);
   });
 }

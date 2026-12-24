@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     apns_team_id: str | None = None
     apns_topic: str = "dev.vocesdellugar.voces"
     apns_sandbox: bool = False
+    # Correo saliente. Sin smtp_host, fuera de producción el mensaje va al log.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_starttls: bool = True
+    mail_from: str = "Voces del Lugar <no-responder@vocesdellugar.org>"
 
     def check_production(self) -> None:
         if self.voces_env != "production":

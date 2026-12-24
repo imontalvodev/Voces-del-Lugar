@@ -110,10 +110,12 @@ class _AppShellState extends State<AppShell> {
   }
 
   /// «Contar una historia» desde el mapa, con o sin sitio ya marcado.
-  void _contarEn(LatLng? punto, [String? nombre]) {
+  void _contarEn(LatLng? punto, [String? nombre, bool aproximado = false]) {
     _ir(Seccion.contar);
     if (punto == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _contarKey.currentState?.empezarEn(punto, nombre));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _contarKey.currentState?.empezarEn(punto, nombre, aproximado: aproximado),
+    );
   }
 
   /// Atrás del sistema: primero se deshace la pila de la sección; en «Contar»,

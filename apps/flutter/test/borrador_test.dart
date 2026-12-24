@@ -33,4 +33,9 @@ void main() {
     expect(decadaDeEpoca('cuando la guerra'), isNull);
     expect(decadaDeEpoca(''), isNull);
   });
+
+  test('con zona, el punto exacto no se guarda ni en el móvil', () {
+    final j = Borrador(lat: 40.34567, lng: -3.61234, aproximado: true).toJson();
+    expect([j['lat'], j['lng']], [40.35, -3.61]);
+  });
 }

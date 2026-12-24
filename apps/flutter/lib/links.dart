@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:voces/api.dart';
+import 'package:voces/pages/legal_page.dart';
 import 'package:voces/pages/story_page.dart';
 import 'package:voces/ui/estados.dart';
 import 'package:voces/ui/pagina.dart';
@@ -29,8 +30,18 @@ Route<void> storyRoute(StoryPin story, {bool escuchar = false}) {
   );
 }
 
+Future<void> abrirLegal(BuildContext context, String ruta) {
+  return Navigator.of(context, rootNavigator: true).pushNamed(ruta);
+}
+
 /// Pantallas a las que se llega escribiendo o pegando una dirección.
 Route<void>? vocesRoute(RouteSettings settings) {
+  final legal = switch (settings.name) {
+    '/privacidad' => const LegalPage.privacidad(),
+    '/condiciones' => const LegalPage.condiciones(),
+    _ => null,
+  };
+  if (legal != null) return MaterialPageRoute<void>(settings: settings, builder: (_) => legal);
   final id = storyIdFromPath(settings.name);
   if (id == null) return null;
   return MaterialPageRoute<void>(

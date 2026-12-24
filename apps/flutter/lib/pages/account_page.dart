@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/api.dart';
 import 'package:voces/avisos_push.dart';
 import 'package:voces/links.dart';
+import 'package:voces/pages/borrar_cuenta_page.dart';
 import 'package:voces/pages/entrar_page.dart';
 import 'package:voces/pages/revisar_page.dart';
 import 'package:voces/pages/story_page.dart' show editStory;
@@ -124,6 +125,16 @@ class AccountPageState extends State<AccountPage> {
     widget.onChanged();
   }
 
+  Future<void> _borrarCuenta() async {
+    final borrada = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(builder: (_) => BorrarCuentaPage(api: widget.api)),
+    );
+    if (borrada != true || !mounted) return;
+    mostrarNotificacion(context, 'Cuenta borrada.');
+    widget.onChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cuenta = widget.api.account;
@@ -143,18 +154,29 @@ class AccountPageState extends State<AccountPage> {
           reload();
         },
       );
-      if (volver == null) return entrar;
       return Material(
         color: Theme.of(context).scaffoldBackgroundColor,
         child: Column(
           children: [
-            SafeArea(
-              bottom: false,
-              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: volver),
-            ),
+            if (volver != null)
+              SafeArea(
+                bottom: false,
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: volver),
+              ),
             Expanded(
               // El margen de arriba ya lo ha gastado el enlace.
-              child: MediaQuery.removePadding(context: context, removeTop: true, child: entrar),
+              child: MediaQuery.removePadding(context: context, removeTop: volver != null, child: entrar),
+            ),
+            SafeArea(
+              top: false,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 16,
+                children: [
+                  EnlaceDiscreto(etiqueta: 'Privacidad', onPressed: () => abrirLegal(context, '/privacidad')),
+                  EnlaceDiscreto(etiqueta: 'Condiciones', onPressed: () => abrirLegal(context, '/condiciones')),
+                ],
+              ),
             ),
           ],
         ),
@@ -166,6 +188,7 @@ class AccountPageState extends State<AccountPage> {
       porRevisar: _porRevisar,
       onRevisar: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RevisarPage(api: widget.api))),
       onSalir: _salir,
+      onBorrar: _borrarCuenta,
     );
     final ajustes = kIsWeb ? null : const _Ajustes();
     final avisos = AvisosPush.instancia;
@@ -234,12 +257,14 @@ class _TarjetaCuenta extends StatelessWidget {
     required this.porRevisar,
     required this.onRevisar,
     required this.onSalir,
+    required this.onBorrar,
   });
 
   final Account cuenta;
   final int porRevisar;
   final VoidCallback onRevisar;
   final VoidCallback onSalir;
+  final VoidCallback onBorrar;
 
   @override
   Widget build(BuildContext context) {
@@ -320,6 +345,14 @@ class _TarjetaCuenta extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: EnlaceDiscreto(etiqueta: 'Salir de la cuenta', icono: LucideIcons.logOut, onPressed: onSalir),
+            ),
+            Wrap(
+              spacing: 16,
+              children: [
+                EnlaceDiscreto(etiqueta: 'Privacidad', onPressed: () => abrirLegal(context, '/privacidad')),
+                EnlaceDiscreto(etiqueta: 'Condiciones', onPressed: () => abrirLegal(context, '/condiciones')),
+                EnlaceDiscreto(etiqueta: 'Borrar mi cuenta', color: c.peligro, onPressed: onBorrar),
+              ],
             ),
           ],
         ),

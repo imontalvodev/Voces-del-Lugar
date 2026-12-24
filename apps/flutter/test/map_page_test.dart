@@ -23,6 +23,7 @@ Map<String, dynamic> _historia(
   String category = 'anecdota',
   double lat = 40.2,
   double lng = -3.7,
+  bool aproximado = false,
 }) => {
   'id': 's$i',
   'number': i,
@@ -33,7 +34,7 @@ Map<String, dynamic> _historia(
   'license': 'CC-BY-SA-4.0',
   'status': 'published',
   'category': category,
-  'place': {'id': place, 'name': name, 'latitude': lat, 'longitude': lng},
+  'place': {'id': place, 'name': name, 'latitude': lat, 'longitude': lng, 'approximate': aproximado},
   'media': [
     if (audio) {'id': 'm$i', 'url': '/api/v1/media/m$i', 'duration_seconds': 252},
   ],
@@ -47,6 +48,7 @@ class _Llamadas {
   final pedidas = <bool>[];
   final contadas = <LatLng?>[];
   final nombres = <String?>[];
+  final aproximados = <bool>[];
   var permiso = 'denied';
   var ajustes = 0;
   var cuenta = 0;
@@ -81,9 +83,10 @@ Future<_Llamadas> _mapa(
         body: MapPage(
           api: api,
           conTeselas: false,
-          onLeaveStory: (punto, [nombre]) {
+          onLeaveStory: (punto, [nombre, aproximado = false]) {
             llamadas.contadas.add(punto);
             llamadas.nombres.add(nombre);
+            llamadas.aproximados.add(aproximado);
           },
           onCuenta: () => llamadas.cuenta++,
           permiso: () async => llamadas.permiso,
@@ -130,7 +133,7 @@ void main() {
             body: MapPage(
               api: api,
               conTeselas: false,
-              onLeaveStory: (punto, [nombre]) {},
+              onLeaveStory: (punto, [nombre, aproximado = false]) {},
               onCuenta: () {},
               permiso: () async => 'denied',
               abrirAjustes: () async {},
@@ -225,6 +228,34 @@ void main() {
     expect(llamadas.nombres, ['Plaza Mayor']);
     await _tocar(tester, find.byTooltip('Cerrar'));
     expect(find.byType(FichaHistoria), findsNothing);
+  });
+
+  testWidgets('solo un lugar aproximado elegido enseña su zona', (tester) async {
+    await _mapa(tester, historias: [_historia(1, aproximado: true), _ancha(2)]);
+    expect(find.bySubtype<CircleLayer>(), findsNothing);
+    await _tocar(tester, find.bySemanticsLabel('Plaza Mayor: 1 historia'));
+    expect(find.bySubtype<CircleLayer>(), findsOneWidget);
+    expect(find.text('Zona aproximada'), findsOneWidget);
+    tester.state<MapPageState>(find.byType(MapPage)).mostrarLugar('ancha', const LatLng(42.2, -3.7));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Contar otra de este sitio'), findsOneWidget);
+    expect(find.bySubtype<CircleLayer>(), findsNothing);
+    expect(find.text('Zona aproximada'), findsNothing);
+  });
+
+  testWidgets('«Contar otra de este sitio» dice si el sitio es aproximado', (tester) async {
+    final llamadas = await _mapa(tester, historias: [_historia(1, aproximado: true), _ancha(2)]);
+    await _tocar(tester, find.bySemanticsLabel('Plaza Mayor: 1 historia'));
+    await _tocar(tester, find.text('Contar otra de este sitio'));
+    tester.state<MapPageState>(find.byType(MapPage)).mostrarLugar('ancha', const LatLng(42.2, -3.7));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await _tocar(tester, find.text('Contar otra de este sitio'));
+    expect(llamadas.nombres, ['Plaza Mayor', 'Calle Ancha']);
+    expect(llamadas.aproximados, [true, false]);
   });
 
   testWidgets('la franja de la hoja abre las historias de la zona', (tester) async {

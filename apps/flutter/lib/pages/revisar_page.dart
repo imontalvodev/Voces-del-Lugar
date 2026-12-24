@@ -360,7 +360,30 @@ class _Revision extends StatelessWidget {
     final amplio = tamano(context) == Vdl.amplio;
     final cuerpo = (h.body ?? '').trim();
     final filas = <(String, Widget)>[
-      if (motivoRevision(h.reviewReason) case final motivo?) ('Por qué espera', Text(motivo)),
+      if (motivoRevision(h.reviewReason) != null || h.denuncias.isNotEmpty)
+        (
+          'Por qué espera',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (motivoRevision(h.reviewReason) case final motivo?) Text(motivo),
+              for (final d in h.denuncias)
+                Text(
+                  [
+                    switch (d.motivo) {
+                      'family' => 'Lo pide la familia',
+                      'personal_data' => 'Datos privados',
+                      'offensive' => 'Insultos',
+                      'false' => 'No es verdad',
+                      'spam' => 'Publicidad',
+                      _ => 'Otra cosa',
+                    },
+                    if (d.detalle?.trim().isNotEmpty ?? false) d.detalle!.trim(),
+                  ].join(': '),
+                ),
+            ],
+          ),
+        ),
       ('Lugar', Text(h.placeName)),
       ('Tipo', EtiquetaTipo(h.category, color: c.tinta)),
       ('Época', Text(decadeLabel(h.decade) ?? 'Sin indicar')),

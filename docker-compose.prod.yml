@@ -26,6 +26,11 @@ services:
       AUTO_PUBLISH: ${AUTO_PUBLISH:-true}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:hola@vocesdellugar.org}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-Voces del Lugar <no-responder@vocesdellugar.org>}
     volumes:
       - voces_media:/data/media
     depends_on:
@@ -33,7 +38,11 @@ services:
         condition: service_healthy
 
   web:
-    build: ./apps/flutter
+    build:
+      context: ./apps/flutter
+      args:
+        RESPONSABLE: ${RESPONSABLE:-}
+        CONTACTO: ${CONTACTO:-}
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}

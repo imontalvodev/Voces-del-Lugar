@@ -11,7 +11,11 @@ WORKDIR /app
 COPY pubspec.yaml pubspec.lock ./
 RUN flutter pub get
 COPY . .
-RUN flutter build web --release --dart-define=API_BASE=origin
+# Salen en las páginas de Privacidad y Condiciones.
+ARG RESPONSABLE=
+ARG CONTACTO=
+RUN flutter build web --release --no-web-resources-cdn --dart-define=API_BASE=origin \
+    "--dart-define=RESPONSABLE=${RESPONSABLE}" "--dart-define=CONTACTO=${CONTACTO}"
 
 FROM caddy:2
 COPY --from=build /app/build/web /srv

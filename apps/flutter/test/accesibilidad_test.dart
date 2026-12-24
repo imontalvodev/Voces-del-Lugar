@@ -89,7 +89,7 @@ final _pantallas = <String, Widget Function()>{
     api: _api(),
     conTeselas: false,
     onCuenta: () {},
-    onLeaveStory: (_, [_]) {},
+    onLeaveStory: (_, [_, _ = false]) {},
     permiso: () async => 'denied',
     abrirAjustes: () async {},
     locate: ({bool ask = true}) async => null,

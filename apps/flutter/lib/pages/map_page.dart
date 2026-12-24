@@ -24,6 +24,7 @@ import 'package:voces/ui/fondo_mapa.dart';
 import 'package:voces/ui/pagina.dart';
 import 'package:voces/ui/permiso.dart';
 import 'package:voces/ui/placa.dart';
+import 'package:voces/ui/zona.dart';
 
 /// Sin centro guardado ni ubicación, el mapa enseña España entera.
 const _inicioPorDefecto = (centro: LatLng(40.2, -3.7), zoom: 6.0);
@@ -51,7 +52,7 @@ class MapPage extends StatefulWidget {
   final VocesApi api;
 
   /// Sin punto, «Contar» empieza sin sitio marcado.
-  final void Function(LatLng? point, [String? placeName]) onLeaveStory;
+  final void Function(LatLng? point, [String? placeName, bool aproximado]) onLeaveStory;
   final VoidCallback onCuenta;
   final Future<LatLng?> Function({bool ask}) locate;
   final Future<String> Function() permiso;
@@ -185,12 +186,15 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
       _pin = null;
       _lista = false;
     });
+    final zoom = _aproximado(_guardado) ? 13.0 : 16.0;
     if (_ready) {
-      _irASitio(punto, 16);
+      _irASitio(punto, zoom);
     } else {
-      setState(() => _inicio = (centro: punto, zoom: 16));
+      setState(() => _inicio = (centro: punto, zoom: zoom));
     }
   }
+
+  bool _aproximado(Lugar? lugar) => lugar?.historias.any((h) => h.approximate) ?? false;
 
   List<Lugar> get _lugares {
     final clave = (_stories, _categoria);
@@ -259,7 +263,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
       if (faltaba && lugar != null && _porCentrar == _moves) {
         _porCentrar = null;
         // La hoja crece al llegar las historias y taparía la chincheta.
-        _irASitio(lugar.punto, 16);
+        _irASitio(lugar.punto, _aproximado(lugar) ? 13 : 16);
       }
     } catch (_) {
       if (mounted && ticket == _reloadTicket) setState(() => _sinConexion = true);
@@ -391,7 +395,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
       _pin = null;
       _lista = false;
     });
-    _irASitio(lugar.punto, math.max(_map.camera.zoom, 15.0));
+    _irASitio(lugar.punto, math.max(_map.camera.zoom, _aproximado(lugar) ? 13.0 : 15.0));
   }
 
   void _tocarGrupo(Grupo grupo) {
@@ -856,6 +860,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
                 children: [
                   Semantics(header: true, child: Text(lugar.nombre, style: letra.titleLarge)),
                   Text(recuentoHistorias(lugar.historias.length), style: registro.copyWith(color: c.piedra)),
+                  if (_aproximado(lugar)) Text('Zona aproximada', style: registro.copyWith(color: c.piedra)),
                 ],
               ),
             ),
@@ -878,7 +883,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
           etiqueta: 'Contar otra de este sitio',
           icono: LucideIcons.plus,
           expandir: true,
-          onPressed: () => widget.onLeaveStory(lugar.punto, lugar.nombre),
+          onPressed: () => widget.onLeaveStory(lugar.punto, lugar.nombre, _aproximado(lugar)),
         ),
       ],
     );
@@ -1083,6 +1088,11 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
         ),
         children: [
           if (widget.conTeselas) const FondoMapa(),
+          if (_aproximado(_lugar))
+            Builder(
+              builder: (context) =>
+                  MapCamera.of(context).zoom >= 12 ? capaZonas(context, [_lugar!.punto]) : const SizedBox.shrink(),
+            ),
           MarkerLayer(
             markers: [
               ...marcas,

@@ -133,6 +133,8 @@ String? motivoRevision(String? reason) {
     'language' => 'Puede llevar palabras malsonantes',
     'many' => 'Muchas seguidas de la misma cuenta',
     'unpublished' => 'Retirada del mapa',
+    'reported' => 'Alguien ha avisado de un problema',
+    'withdrawn' => 'Retirada por quien la contó',
     'awaiting_media' => 'Espera su audio',
     _ => null,
   };

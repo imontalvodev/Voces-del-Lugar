@@ -1,31 +1,49 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field
 
 
 LICENSES = ("CC-BY-SA-4.0", "CC-BY-4.0", "CC0-1.0")
 CATEGORIES = ("anecdota", "leyenda", "oficio", "tradicion", "evento", "otro")
+REPORT_REASONS = ("family", "false", "offensive", "personal_data", "spam", "other")
 PLACE_TYPES = ("barrio", "pueblo", "edificio", "paraje", "otro")
+
+
+def password_fits(value: str) -> str:
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("La contraseña es demasiado larga")
+    return value
+
+
+Password = Annotated[str, Field(min_length=8), AfterValidator(password_fits)]
 
 
 class RegisterIn(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8)
+    password: Password
     display_name: str = Field(min_length=1, max_length=80)
-
-    @field_validator("password")
-    @classmethod
-    def password_fits(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("La contraseña es demasiado larga")
-        return value
 
 
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(max_length=200)
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    email: EmailStr
+    code: str = Field(max_length=20)
+    password: Password
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(max_length=200)
+    keep_stories: bool = False
 
 
 class TokenOut(BaseModel):
@@ -47,6 +65,7 @@ class PlaceIn(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+    approximate: bool = False
 
 
 class StoryIn(BaseModel):
@@ -56,6 +75,7 @@ class StoryIn(BaseModel):
     narrator_name: str | None = Field(default=None, max_length=160)
     narrator_relation: str | None = Field(default=None, max_length=80)
     narrator_consent: bool
+    consent_by: Literal["self", "narrator", "family"] | None = None
     narrator_deceased: bool = False
     category: str = "anecdota"
     decade_approx: int | None = Field(default=None, ge=1800, le=2100)
@@ -71,6 +91,7 @@ class PlaceOut(BaseModel):
     description: str | None
     latitude: float
     longitude: float
+    approximate: bool
 
 
 class MediaOut(BaseModel):
@@ -79,6 +100,11 @@ class MediaOut(BaseModel):
     duration_seconds: int | None
     processing_status: str
     url: str
+
+
+class ReportOut(BaseModel):
+    reason: str
+    detail: str | None = None
 
 
 class StoryOut(BaseModel):
@@ -92,6 +118,7 @@ class StoryOut(BaseModel):
     narrator_consent: bool
     narrator_deceased: bool
     consent_recorded_at: datetime | None
+    consent_by: str | None = None
     category: str
     decade_approx: int | None
     original_language: str
@@ -105,6 +132,8 @@ class StoryOut(BaseModel):
     place: PlaceOut
     media: list[MediaOut]
     distance_m: float | None = None
+    # Solo en la cola de revisión: por qué han avisado.
+    reports: list[ReportOut] = []
 
 
 class StoryPatch(BaseModel):
@@ -112,6 +141,11 @@ class StoryPatch(BaseModel):
     body: str | None = Field(default=None, max_length=20000)
     narrator_name: str | None = Field(default=None, max_length=160)
     narrator_relation: str | None = Field(default=None, max_length=80)
+
+
+class ReportIn(BaseModel):
+    reason: Literal[REPORT_REASONS]
+    detail: str | None = Field(default=None, max_length=1000)
 
 
 class PlaceHit(BaseModel):

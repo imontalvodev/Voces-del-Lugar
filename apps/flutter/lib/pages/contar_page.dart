@@ -32,6 +32,7 @@ import 'package:voces/ui/pedir_avisos.dart';
 import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/chinchetas.dart';
 import 'package:voces/ui/sello.dart';
+import 'package:voces/ui/zona.dart';
 
 const _nombresPaso = ['Sitio', 'Historia', 'Quién', 'Permiso'];
 
@@ -111,10 +112,12 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       c.addListener(_anotar);
     }
     _recuperado = _recuperar();
+    Borrador.olvidos.addListener(_olvidar);
   }
 
   @override
   void dispose() {
+    Borrador.olvidos.removeListener(_olvidar);
     _guardado?.cancel();
     _porFijar?.cancel();
     for (final c in [_sitio, _titulo, _epoca, _texto, _narrador, _parentesco]) {
@@ -149,6 +152,10 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       if (b.modo == 'grabar' && b.paso > 2) b.paso = 2;
     }
     if (!mounted) return;
+    if (b.permisoDe == null) {
+      b.permiso = false;
+      if (b.fallecido) b.permisoDe = 'family';
+    }
     // Los campos se rellenan antes de cambiar de borrador: al hacerlo, `_anotar`
     // copia todos los campos al borrador actual y pisaría lo recuperado.
     _sitio.text = b.sitio;
@@ -168,7 +175,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   }
 
   /// Empieza en un sitio ya elegido en el mapa («Contar la historia de este sitio»).
-  Future<void> empezarEn(LatLng punto, [String? nombre]) async {
+  Future<void> empezarEn(LatLng punto, String? nombre, {bool aproximado = false}) async {
     await _recuperado;
     await _grabador.currentState?.terminarSiGraba();
     if (!mounted || _guardando) return;
@@ -193,6 +200,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     setState(() {
       _paso = 1;
       _b
+        ..aproximado = aproximado
         ..lat = punto.latitude
         ..lng = punto.longitude;
     });
@@ -223,6 +231,18 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   }
 
   LatLng? get _punto => _b.lat == null ? null : LatLng(_b.lat!, _b.lng!);
+
+  double get _zoomMinimo => _b.aproximado ? 11 : 14;
+
+  String get _pideAcercar =>
+      _b.aproximado ? 'Acerca el mapa hasta ver el pueblo o el barrio.' : 'Acerca el mapa hasta ver la calle.';
+
+  void _darPermiso(String? quien) {
+    if (_b.permisoDe == quien) return;
+    _b
+      ..permisoDe = quien
+      ..permiso = false;
+  }
 
   bool get _sitioListo => _punto != null && _sitio.text.trim().isNotEmpty;
 
@@ -323,8 +343,18 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     for (final c in [_sitio, _titulo, _epoca, _texto, _narrador, _parentesco]) {
       c.clear();
     }
+    _guardado?.cancel();
     await Borrador.borrar();
     if (salir) widget.onSalir();
+  }
+
+  Future<void> _olvidar() async {
+    _guardado?.cancel();
+    _yaNoEsAMano();
+    _vuelo.stop();
+    await _recuperado;
+    await _grabador.currentState?.terminarSiGraba();
+    if (mounted) await _otra();
   }
 
   Future<bool> _entrar({bool caducada = false}) async {
@@ -364,7 +394,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   }
 
   Future<void> _guardar({bool publicar = false}) async {
-    if (!_b.permiso) return setState(() => _intentoGuardar = true);
+    if (_b.permisoDe == null || !_b.permiso) return setState(() => _intentoGuardar = true);
     if (_comprobando) return;
     _comprobando = true;
     final listo = await _todoListo();
@@ -398,7 +428,9 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         deceased: b.fallecido,
         license: b.licencia,
         placeName: _sitio.text.trim(),
-        point: LatLng(b.lat!, b.lng!),
+        point: b.aproximado ? puntoDeZona(LatLng(b.lat!, b.lng!)) : LatLng(b.lat!, b.lng!),
+        approximate: b.aproximado,
+        consentBy: b.permisoDe,
         category: b.tipo ?? 'otro',
         decade: decadaDeEpoca(_epoca.text),
       );
@@ -706,7 +738,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   /// distinguir la calle.
   void _fijar() {
     final camara = _mapa.camera;
-    final centro = camara.zoom >= 14 ? camara.center : null;
+    final centro = camara.zoom >= _zoomMinimo ? camara.center : null;
     _cambiar(() {
       _b
         ..lat = centro?.latitude
@@ -742,7 +774,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     _vuelo.stop();
     _yaNoEsAMano();
     final camara = _mapa.camera;
-    final zoom = camara.zoom < 14 ? 17.0 : camara.zoom;
+    final zoom = camara.zoom < _zoomMinimo ? (_b.aproximado ? 13.0 : 17.0) : camara.zoom;
     _cambiar(() {
       _b
         ..lat = p.latitude
@@ -775,7 +807,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       _vuelo.stop();
       _yaNoEsAMano();
       try {
-        _mapa.move(punto, 17);
+        _mapa.move(punto, _b.aproximado ? 13 : 17);
       } catch (_) {}
     });
   }
@@ -793,7 +825,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                 mapController: _mapa,
                 options: MapOptions(
                   initialCenter: punto ?? const LatLng(40.2, -3.7),
-                  initialZoom: punto == null ? 6 : 17,
+                  initialZoom: punto == null ? 6 : (_b.aproximado ? 13 : 17),
                   backgroundColor: c.fondo,
                   cameraConstraint: limiteMundo,
                   interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
@@ -822,7 +854,10 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                     }
                   },
                 ),
-                children: [if (widget.conTeselas) const FondoMapa()],
+                children: [
+                  if (widget.conTeselas) const FondoMapa(),
+                  if (_b.aproximado && punto != null) capaZonas(context, [puntoDeZona(punto)]),
+                ],
               ),
             ),
           ),
@@ -894,17 +929,34 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           ),
         )
       else if (_intentoSitio)
-        const MensajeError('Acerca el mapa hasta ver la calle.')
+        MensajeError(_pideAcercar)
       else
-        Text('Acerca el mapa hasta ver la calle.', style: destacado),
+        Text(_pideAcercar, style: destacado),
       const SizedBox(height: 16),
       CampoTexto(
         etiqueta: '¿Cómo lo llamáis allí?',
-        ayuda: 'Por ejemplo: «el lavadero», «la casa de la esquina».',
+        ayuda: _b.aproximado
+            ? 'Pon el pueblo o el barrio, sin la calle ni el número.'
+            : 'Por ejemplo: «el lavadero», «la casa de la esquina».',
         controller: _sitio,
         maximo: 160,
         error: _intentoSitio && _sitio.text.trim().isEmpty ? 'Escribe el nombre del sitio.' : null,
         onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 12),
+      Casilla(
+        marcada: _b.aproximado,
+        etiqueta: 'Mostrar solo la zona',
+        descripcion: 'En el mapa saldrá un círculo de unos 800 metros. El punto exacto no se guarda.',
+        onChanged: (v) {
+          _cambiar(() => _b.aproximado = v);
+          final camara = _mapa.camera;
+          if (v && camara.zoom > 13) {
+            _mover(camara.center, 13);
+          } else {
+            _fijar();
+          }
+        },
       ),
     ];
   }
@@ -1092,7 +1144,14 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
             marcada: _b.fallecido,
             etiqueta: 'Ya ha fallecido',
             descripcion: 'En ese caso, el permiso para publicarla lo da su familia.',
-            onChanged: (v) => _cambiar(() => _b.fallecido = v),
+            onChanged: (v) => _cambiar(() {
+              _b.fallecido = v;
+              if (v) {
+                _darPermiso('family');
+              } else if (_b.permisoDe == 'family') {
+                _darPermiso(null);
+              }
+            }),
           ),
         ),
       ],
@@ -1104,7 +1163,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   Widget _pasoPermiso(BuildContext context) {
     final c = VdlColors.of(context);
     final letra = Theme.of(context).textTheme;
-    final sinPermiso = _intentoGuardar && !_b.permiso;
+    final sinQuien = _intentoGuardar && _b.permisoDe == null;
+    final sinPermiso = _intentoGuardar && _b.permisoDe != null && !_b.permiso;
     final nombre = _narrador.text.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1143,6 +1203,23 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           ),
         ],
         const SizedBox(height: 14),
+        Text('¿Quién da el permiso?', style: letra.titleMedium),
+        const SizedBox(height: 10),
+        for (final (quien, titulo, detalle) in [
+          if (!_b.fallecido) ('self', 'Es mi propia historia', 'La historia es mía y la cuento yo.'),
+          if (!_b.fallecido) ('narrator', 'Quien la cuenta', 'Me la ha contado y me deja publicarla.'),
+          ('family', 'Su familia', 'La familia de quien la cuenta está de acuerdo.'),
+        ]) ...[
+          OpcionLicencia(
+            elegida: _b.permisoDe == quien,
+            titulo: titulo,
+            descripcion: detalle,
+            onSelected: () => _cambiar(() => _darPermiso(quien)),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (sinQuien) const MensajeError('Elige quién da el permiso.'),
+        const SizedBox(height: 4),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           decoration: BoxDecoration(
@@ -1152,9 +1229,11 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           ),
           child: Casilla(
             marcada: _b.permiso,
-            etiqueta: _b.fallecido
-                ? 'Su familia me ha dado permiso para publicarla'
-                : 'Quien la cuenta me ha dado permiso para publicarla',
+            etiqueta: switch (_b.permisoDe) {
+              'self' => 'Quiero publicar mi historia',
+              'family' => 'Su familia me ha dado permiso para publicarla',
+              _ => 'Quien la cuenta me ha dado permiso para publicarla',
+            },
             descripcion: 'Es obligatorio. Sin permiso, la historia no se puede guardar.',
             error: sinPermiso ? 'Marca la casilla para confirmar el permiso.' : null,
             onChanged: (v) => _cambiar(() => _b.permiso = v),

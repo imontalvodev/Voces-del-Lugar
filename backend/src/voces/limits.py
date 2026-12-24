@@ -1,6 +1,7 @@
 import math
 import time
 from collections import deque
+from ipaddress import IPv6Address, ip_address
 from threading import Lock
 
 from fastapi import HTTPException, Request, status
@@ -52,4 +53,14 @@ def reset_all() -> None:
 
 
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "desconocida"
+    if not request.client:
+        return "desconocida"
+    try:
+        address = ip_address(request.client.host)
+    except ValueError:
+        return request.client.host
+    if address.version == 4:
+        return str(address)
+    if address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(IPv6Address(int(address) >> 64 << 64))

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:voces/api.dart';
+import 'package:voces/links.dart';
+import 'package:voces/pages/recuperar_page.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/campos.dart';
@@ -40,6 +42,24 @@ class _EntrarPageState extends State<EntrarPage> {
     super.dispose();
   }
 
+  void _terminar() {
+    if (widget.onHecho != null) {
+      widget.onHecho!();
+    } else {
+      Navigator.pop(context, true);
+    }
+  }
+
+  Future<void> _recuperar() async {
+    final hecho = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RecuperarPage(api: widget.api, email: _email.text.trim()),
+      ),
+    );
+    if (hecho == true && mounted) _terminar();
+  }
+
   Future<void> _enviar() async {
     final nombre = _nombre.text.trim();
     final email = _email.text.trim();
@@ -62,11 +82,7 @@ class _EntrarPageState extends State<EntrarPage> {
         await widget.api.login(email, clave);
       }
       if (!mounted) return;
-      if (widget.onHecho != null) {
-        widget.onHecho!();
-      } else {
-        Navigator.pop(context, true);
-      }
+      _terminar();
     } on ApiException catch (e) {
       if (!mounted) return;
       final noCoinciden = !_crear && (e.message.contains('contraseña') || e.message.contains('email'));
@@ -162,7 +178,31 @@ class _EntrarPageState extends State<EntrarPage> {
                           accion: TextInputAction.done,
                           onSubmitted: (_) => _enviar(),
                         ),
+                        if (!_crear)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: EnlaceDiscreto(etiqueta: 'He olvidado la contraseña', onPressed: _recuperar),
+                          ),
                         const SizedBox(height: 18),
+                        if (_crear) ...[
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('Al crear la cuenta aceptas ', style: letra.bodyMedium!.copyWith(fontSize: 17)),
+                              EnlaceDiscreto(
+                                etiqueta: 'las condiciones',
+                                onPressed: () => abrirLegal(context, '/condiciones'),
+                              ),
+                              Text(' y ', style: letra.bodyMedium!.copyWith(fontSize: 17)),
+                              EnlaceDiscreto(
+                                etiqueta: 'la política de privacidad',
+                                onPressed: () => abrirLegal(context, '/privacidad'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+                        ],
                         BotonPlaca(
                           etiqueta: _crear ? 'Crear la cuenta' : 'Entrar',
                           cargando: _ocupado ? (_crear ? 'Creando la cuenta…' : 'Entrando…') : null,

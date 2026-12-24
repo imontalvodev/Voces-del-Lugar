@@ -14,7 +14,14 @@ LINK = "link"
 CONTACT = "contact"
 LANGUAGE = "language"
 UNPUBLISHED = "unpublished"
-REVIEW_REASONS = (AWAITING_MEDIA, LINK, CONTACT, LANGUAGE, UNPUBLISHED)
+REPORTED = "reported"
+WITHDRAWN = "withdrawn"
+REVIEW_REASONS = (AWAITING_MEDIA, LINK, CONTACT, LANGUAGE, UNPUBLISHED, REPORTED, WITHDRAWN)
+# Lo que no se vuelve a publicar solo.
+HELD = (UNPUBLISHED, REPORTED, WITHDRAWN)
+
+# Denuncias de orígenes distintos que ocultan una historia.
+REPORTS_TO_HIDE = 3
 
 # Una cuenta es nueva durante estos días y puede guardar menos historias al día.
 NEW_ACCOUNT_DAYS = 7

@@ -15,12 +15,14 @@ import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/campos.dart';
 import 'package:voces/ui/chinchetas.dart';
+import 'package:voces/ui/denunciar.dart';
 import 'package:voces/ui/fondo_mapa.dart';
 import 'package:voces/ui/pagina.dart';
 import 'package:voces/ui/pedir_avisos.dart';
 import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/reproductor.dart';
 import 'package:voces/ui/sello.dart';
+import 'package:voces/ui/zona.dart';
 import 'package:voces/theme/tipos.dart';
 
 /// Una historia: el sitio en el mapa, quién la contaba, el reproductor, lo que
@@ -119,21 +121,26 @@ class _StoryPageState extends State<StoryPage> {
     String hecho, {
     String? deshacer,
     Future<StoryPin> Function(VocesApi api)? alDeshacer,
-  }) async {
+    String Function(StoryPin story)? segun,
+  }) => _intentar((api) async {
+    final updated = await action(api);
+    if (!mounted) return;
+    setState(() => _story = updated);
+    HapticFeedback.mediumImpact();
+    mostrarNotificacion(
+      context,
+      segun?.call(updated) ?? hecho,
+      accion: deshacer,
+      onAccion: alDeshacer == null ? null : () => _run(alDeshacer, 'Hecho. Vuelve a estar como antes.'),
+    );
+  });
+
+  Future<void> _intentar(Future<void> Function(VocesApi api) action) async {
     final api = _api;
     if (api == null || _busy) return;
     setState(() => _busy = true);
     try {
-      final updated = await action(api);
-      if (!mounted) return;
-      setState(() => _story = updated);
-      HapticFeedback.mediumImpact();
-      mostrarNotificacion(
-        context,
-        hecho,
-        accion: deshacer,
-        onAccion: alDeshacer == null ? null : () => _run(alDeshacer, 'Hecho. Vuelve a estar como antes.'),
-      );
+      await action(api);
     } on ApiException catch (error) {
       if (mounted) mostrarNotificacion(context, error.message, error: true);
     } catch (_) {
@@ -164,6 +171,66 @@ class _StoryPageState extends State<StoryPage> {
     );
   }
 
+  Future<void> _retirarPropia() async {
+    final si = await confirmar(
+      context,
+      titulo: '¿Retirar del mapa?',
+      mensaje: '«${_story.title}» dejará de verse en el mapa. Podrás volver a publicarla.',
+      si: 'Sí, retirar del mapa',
+      peligro: true,
+    );
+    if (!si) return;
+    await _run((api) => api.withdraw(_story.id), 'Retirada. Ya no está en el mapa.');
+  }
+
+  Future<void> _restaurar() => _run(
+    (api) => api.restoreStory(_story.id),
+    'Guardada. Saldrá en el mapa cuando pase la revisión.',
+    segun: (story) =>
+        story.published ? 'Vuelve a estar en el mapa.' : 'Guardada. Saldrá en el mapa cuando pase la revisión.',
+  );
+
+  Future<void> _borrar() async {
+    final si = await confirmar(
+      context,
+      titulo: '¿Borrar la historia?',
+      mensaje: 'Se borra para siempre, con su audio. No se puede deshacer.',
+      si: 'Sí, borrar la historia',
+      peligro: true,
+    );
+    if (!si || !mounted) return;
+    await _intentar((api) async {
+      await api.deleteStory(_story.id);
+      if (!mounted) return;
+      // El aviso va al ScaffoldMessenger de la app: sigue a la vista al volver.
+      mostrarNotificacion(context, 'Historia borrada.');
+      final navegador = Navigator.of(context);
+      if (navegador.canPop()) {
+        navegador.pop();
+      } else {
+        irA(Seccion.mapa);
+      }
+    });
+  }
+
+  Future<void> _denunciar() async {
+    final denuncia = await pedirDenuncia(context);
+    if (denuncia == null || !mounted) return;
+    if (denuncia.motivo == 'family' && _api?.account == null) {
+      final si = await confirmar(
+        context,
+        titulo: 'Antes de enviarlo',
+        mensaje: 'Con una cuenta se retira al momento. Sin ella, queda anotado para revisarlo.',
+        si: 'Enviar',
+      );
+      if (!si || !mounted) return;
+    }
+    await _intentar((api) async {
+      await api.reportStory(_story.id, reason: denuncia.motivo, detail: denuncia.detalle);
+      if (mounted) mostrarNotificacion(context, 'Gracias. Lo hemos anotado.');
+    });
+  }
+
   Future<void> _corregir() async {
     final patch = await editStory(context, _story);
     if (patch == null) return;
@@ -183,15 +250,29 @@ class _StoryPageState extends State<StoryPage> {
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
     final amplio = tamano(context) == Vdl.amplio;
+    final esAutor = _api?.owns(_story) ?? false;
     final ficha = _Ficha(
       story: _story,
+      esAutor: esAutor,
+      busy: _busy,
+      onRetirar: _retirarPropia,
+      onRestaurar: _restaurar,
+      onBorrar: esAutor || _api?.account?.role == 'admin' ? _borrar : null,
+      onDenunciar: !esAutor && _story.published ? _denunciar : null,
       escuchar: widget.escuchar,
       onCopiar: _copiar,
       onVigilar: (AvisosPush.instancia?.disponible ?? false) ? _vigilar : null,
       onCorregir: (_api?.owns(_story) ?? false) && _story.pending && !_busy ? _corregir : null,
     );
     final moderacion = (_api?.account?.canModerate ?? false)
-        ? _Moderacion(story: _story, busy: _busy, onPublicar: _publicar, onRechazar: _rechazar, onRetirar: _retirar)
+        ? _Moderacion(
+            story: _story,
+            busy: _busy,
+            esAutor: esAutor,
+            onPublicar: _publicar,
+            onRechazar: _rechazar,
+            onRetirar: _retirar,
+          )
         : null;
     final compartir = kIsWeb ? _copiar : _compartir;
     final iconoVolver = Theme.of(context).platform == TargetPlatform.iOS
@@ -377,12 +458,13 @@ class _Mapa extends StatelessWidget {
                 child: FlutterMap(
                   options: MapOptions(
                     initialCenter: story.point,
-                    initialZoom: 17,
+                    initialZoom: story.approximate ? 13 : 17,
                     backgroundColor: c.fondo,
                     interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
                   ),
                   children: [
                     if (conTeselas) const FondoMapa(),
+                    if (story.approximate) capaZonas(context, [story.point]),
                     MarkerLayer(
                       markers: [
                         Marker(
@@ -423,7 +505,20 @@ class _Ficha extends StatelessWidget {
     required this.onCopiar,
     required this.onCorregir,
     this.onVigilar,
+    required this.esAutor,
+    required this.busy,
+    required this.onRetirar,
+    required this.onRestaurar,
+    this.onBorrar,
+    this.onDenunciar,
   });
+
+  final bool esAutor;
+  final bool busy;
+  final VoidCallback onRetirar;
+  final VoidCallback onRestaurar;
+  final VoidCallback? onBorrar;
+  final VoidCallback? onDenunciar;
 
   final StoryPin story;
   final bool escuchar;
@@ -447,6 +542,15 @@ class _Ficha extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (esAutor && (story.reviewReason == 'reported' || story.withdrawn)) ...[
+          Aviso(
+            tono: TonoAviso.aviso,
+            titulo: story.withdrawn
+                ? 'La has retirado. Solo la ves tú.'
+                : 'Alguien ha avisado de un problema. No se ve en el mapa mientras se revisa.',
+          ),
+          const SizedBox(height: 16),
+        ],
         if (story.narratorDeceased || estado != null) ...[
           Wrap(
             spacing: 10,
@@ -467,6 +571,7 @@ class _Ficha extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text([story.placeName, if (decadeLabel(story.decade) case final epoca?) epoca].join(' · '), style: secundario),
+        if (story.approximate) Text('Zona aproximada', style: secundario),
         Text(
           '${story.narratorDeceased ? 'Lo contaba' : 'Lo cuenta'} '
           '${contadaPor(story.narratorName, story.narratorRelation, deceased: false)}.'
@@ -545,6 +650,40 @@ class _Ficha extends StatelessWidget {
             onPressed: onCorregir,
           ),
         ],
+        if (esAutor && story.published) ...[
+          const SizedBox(height: 16),
+          BotonPlaca(
+            etiqueta: 'Retirar del mapa',
+            variante: VarianteBoton.peligroBorde,
+            expandir: true,
+            onPressed: busy ? null : onRetirar,
+          ),
+        ],
+        if (esAutor && story.withdrawn) ...[
+          const SizedBox(height: 16),
+          BotonPlaca(
+            etiqueta: 'Volver a publicar',
+            variante: VarianteBoton.secundario,
+            expandir: true,
+            onPressed: busy ? null : onRestaurar,
+          ),
+        ],
+        if (onBorrar != null) ...[
+          const SizedBox(height: 16),
+          BotonPlaca(
+            etiqueta: 'Borrar la historia',
+            variante: VarianteBoton.peligroBorde,
+            expandir: true,
+            onPressed: busy ? null : onBorrar,
+          ),
+        ],
+        if (onDenunciar != null) ...[
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: EnlaceDiscreto(etiqueta: 'Avisar de un problema', onPressed: busy ? null : onDenunciar),
+          ),
+        ],
       ],
     );
   }
@@ -557,9 +696,11 @@ class _Moderacion extends StatelessWidget {
     required this.onPublicar,
     required this.onRechazar,
     required this.onRetirar,
+    required this.esAutor,
   });
 
   final StoryPin story;
+  final bool esAutor;
   final bool busy;
   final VoidCallback onPublicar;
   final VoidCallback onRechazar;
@@ -570,7 +711,7 @@ class _Moderacion extends StatelessWidget {
     final c = VdlColors.of(context);
     final letra = Theme.of(context).textTheme;
     final acciones = <Widget>[
-      if (story.pending) ...[
+      if (story.pending && !story.withdrawn) ...[
         BotonPlaca(
           etiqueta: 'Publicar en el mapa',
           icono: LucideIcons.check,
@@ -587,7 +728,7 @@ class _Moderacion extends StatelessWidget {
           onPressed: busy ? null : onRechazar,
         ),
       ],
-      if (story.published)
+      if (story.published && !esAutor)
         BotonPlaca(
           etiqueta: 'Retirar del mapa',
           variante: VarianteBoton.peligroBorde,

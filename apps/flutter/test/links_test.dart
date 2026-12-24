@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:voces/api.dart';
 import 'package:voces/links.dart';
+import 'package:voces/pages/legal_page.dart';
 import 'package:voces/story_format.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
@@ -55,6 +56,15 @@ void main() {
       expect(vocesRoute(const RouteSettings(name: '/')), isNull);
       expect(vocesRoute(const RouteSettings(name: '/otra')), isNull);
     });
+
+    for (final ruta in ['/privacidad', '/condiciones']) {
+      testWidgets('$ruta lleva a los textos legales', (tester) async {
+        await tester.pumpWidget(MaterialApp(theme: _tema, onGenerateRoute: vocesRoute, home: const SizedBox()));
+        tester.state<NavigatorState>(find.byType(Navigator)).pushNamed(ruta);
+        await tester.pumpAndSettle();
+        expect(find.byType(LegalPage), findsOneWidget);
+      });
+    }
   });
 
   group('StoryLoader', () {

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from voces import audio, moderation, notify
 from voces.config import Settings, get_settings
 from voces.db import get_session
-from voces.deps import load_user, optional_user_id, require_user
+from voces.deps import optional_user, require_user
 from voces.push import Sender
 from voces.routers.push import get_sender
 from voces.stories import can_read, fetch_story, media_for, settle, to_story
@@ -122,6 +122,8 @@ def upload_audio(
         with suppress(OSError):
             (Path(settings.media_root) / old_key).unlink(missing_ok=True)
     after = fetch_story(session, story_id)
+    if after is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
     if after["status"] == "published":
         if before["status"] != "published":
             background.add_task(notify.published, sender, story_id, by_moderator=False)
@@ -139,7 +141,7 @@ def download(
     media_id: UUID,
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
-    user_id: Annotated[UUID | None, Depends(optional_user_id)],
+    user: Annotated[dict | None, Depends(optional_user)],
 ):
     asset = session.execute(
         text(
@@ -153,7 +155,6 @@ def download(
     if asset is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No está ese archivo")
     story = fetch_story(session, asset["story_id"])
-    user = load_user(session, user_id) if user_id else None
     if story is None or not can_read(story, user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No está ese archivo")
     path = Path(settings.media_root) / asset["storage_key"]

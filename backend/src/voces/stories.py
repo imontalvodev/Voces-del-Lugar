@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from voces import moderation
 from voces.config import Settings
+from voces.limits import RateLimiter
 from voces.schemas import CATEGORIES, LICENSES, PlaceIn, StoryIn, StoryOut, StoryPatch
 
 STORY_COLUMNS = """
@@ -17,8 +18,12 @@ STORY_COLUMNS = """
     s.created_at, s.published_at, s.author_id, u.display_name AS author_name,
     p.id AS place_id, p.name AS place_name, p.place_type, p.description AS place_description,
     ST_Y(p.location::geometry) AS latitude,
-    ST_X(p.location::geometry) AS longitude
+    ST_X(p.location::geometry) AS longitude,
+    s.consent_by, p.approximate AS place_approximate
 """
+
+# Aparte del tope diario, que cuenta filas: así borrar y volver a crear no lo salta.
+CREATIONS = RateLimiter(40, 24 * 60 * 60)
 
 
 def validate_story(payload: StoryIn) -> None:
@@ -53,20 +58,24 @@ def put_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryI
 def save_story(session: Session, story_id: UUID, author_id: UUID, payload: StoryIn, settings: Settings) -> bool:
     """Como put_story, pero dice si la historia es nueva o ha cambiado de estado."""
     validate_story(payload)
+    # La cuenta se bloquea antes de contar, para que dos envíos a la vez no se salten el tope.
+    _lock_account(session, author_id)
     current = _lock_story(session, story_id)
     if current is None:
-        # La cuenta se bloquea antes de contar, para que dos envíos a la vez no se salten el tope.
-        session.execute(text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": author_id})
+        _reject_deleted(session, story_id)
         limit_reached = _daily_limit_reached(session, author_id)
         if limit_reached is None:
+            CREATIONS.check(str(author_id))
             if _insert_story(session, story_id, author_id, payload):
                 settle(session, story_id, settings)
                 session.commit()
                 return True
             # Otra petición con el mismo id ha llegado antes.
             session.rollback()
+            _lock_account(session, author_id)
         current = _lock_story(session, story_id)
         if current is None:
+            _reject_deleted(session, story_id)
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
                 f"Hoy ya has dejado {limit_reached} historias. "
@@ -84,9 +93,22 @@ def save_story(session: Session, story_id: UUID, author_id: UUID, payload: Story
     return changed
 
 
+def _lock_account(session: Session, user_id: UUID) -> None:
+    account = session.execute(
+        text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user_id}
+    ).first()
+    if account is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "La cuenta ya no existe")
+
+
+def _reject_deleted(session: Session, story_id: UUID) -> None:
+    if session.execute(text("SELECT 1 FROM deleted_stories WHERE id = :id"), {"id": story_id}).first():
+        raise HTTPException(status.HTTP_410_GONE, "Esta historia se borró")
+
+
 def _lock_story(session: Session, story_id: UUID) -> dict | None:
     row = session.execute(
-        text("SELECT author_id, status FROM stories WHERE id = :id FOR UPDATE"),
+        text("SELECT author_id, status, review_reason, place_id FROM stories WHERE id = :id FOR UPDATE"),
         {"id": story_id},
     ).mappings().first()
     return dict(row) if row else None
@@ -113,12 +135,17 @@ def _daily_limit_reached(session: Session, author_id: UUID) -> int | None:
 
 
 def _place_id(session: Session, author_id: UUID, place: PlaceIn, replacing: UUID | None = None) -> UUID:
+    latitude, longitude = place.latitude, place.longitude
+    if place.approximate:
+        # El punto exacto no se guarda nunca.
+        latitude, longitude = round(latitude, 2), round(longitude, 2)
     values = {
         "name": place.name.strip(),
         "place_type": place.place_type,
         "description": place.description,
-        "lng": place.longitude,
-        "lat": place.latitude,
+        "lng": longitude,
+        "lat": latitude,
+        "approximate": place.approximate,
     }
     # El sitio elegido queda bloqueado para que nadie lo borre antes de usarlo.
     lock = "FOR KEY SHARE" if replacing is None else "FOR UPDATE"
@@ -140,6 +167,7 @@ def _place_id(session: Session, author_id: UUID, place: PlaceIn, replacing: UUID
                     ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
                     30
                   )
+              AND approximate = :approximate
               AND (
                     created_by = :author_id
                     OR EXISTS (
@@ -175,11 +203,11 @@ def _place_id(session: Session, author_id: UUID, place: PlaceIn, replacing: UUID
     return session.execute(
         text(
             """
-            INSERT INTO places (name, place_type, description, location, created_by)
+            INSERT INTO places (name, place_type, description, location, approximate, created_by)
             VALUES (
                 :name, :place_type, :description,
                 ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
-                :created_by
+                :approximate, :created_by
             )
             RETURNING id
             """
@@ -210,6 +238,7 @@ def _story_values(payload: StoryIn) -> dict:
         "decade_approx": payload.decade_approx,
         "original_language": payload.original_language,
         "license": payload.license,
+        "consent_by": payload.consent_by,
     }
 
 
@@ -220,12 +249,12 @@ def _insert_story(session: Session, story_id: UUID, author_id: UUID, payload: St
             INSERT INTO stories (
                 id, place_id, author_id, narrator_name, narrator_relation, title, body,
                 transcript, narrator_consent, narrator_deceased, consent_recorded_at,
-                category, decade_approx, original_language, license, status
+                category, decade_approx, original_language, license, consent_by, status
             )
             VALUES (
                 :id, :place_id, :author_id, :narrator_name, :narrator_relation, :title, :body,
                 :transcript, true, :narrator_deceased, now(),
-                :category, :decade_approx, :original_language, :license, 'pending_review'
+                :category, :decade_approx, :original_language, :license, :consent_by, 'pending_review'
             )
             ON CONFLICT (id) DO NOTHING
             RETURNING id
@@ -255,7 +284,7 @@ def _replace_story(session: Session, story_id: UUID, author_id: UUID, payload: S
                 transcript = :transcript, narrator_consent = true,
                 narrator_deceased = :narrator_deceased, consent_recorded_at = now(),
                 category = :category, decade_approx = :decade_approx,
-                original_language = :original_language, license = :license
+                original_language = :original_language, license = :license, consent_by = :consent_by
             WHERE id = :id
             """
         ),
@@ -267,15 +296,13 @@ def _replace_story(session: Session, story_id: UUID, author_id: UUID, payload: S
     )
     if previous != place_id:
         # Primero se bloquea: así el borrado ve las historias que otra petición acabe de guardar en él.
-        values = {"id": previous, "author_id": author_id}
-        session.execute(
-            text("SELECT 1 FROM places WHERE id = :id AND created_by = :author_id FOR UPDATE"), values
-        )
+        values = {"id": previous}
+        session.execute(text("SELECT 1 FROM places WHERE id = :id FOR UPDATE"), values)
         session.execute(
             text(
                 """
                 DELETE FROM places
-                WHERE id = :id AND created_by = :author_id
+                WHERE id = :id
                   AND NOT EXISTS (SELECT 1 FROM stories WHERE place_id = places.id)
                 """
             ),
@@ -299,8 +326,8 @@ def settle(session: Session, story_id: UUID, settings: Settings) -> None:
         ),
         {"id": story_id},
     ).mappings().first()
-    # Lo que retiró un moderador no se vuelve a publicar solo.
-    if row is None or row["status"] != "pending_review" or row["review_reason"] == moderation.UNPUBLISHED:
+    # Lo retirado o denunciado no se vuelve a publicar solo.
+    if row is None or row["status"] != "pending_review" or row["review_reason"] in moderation.HELD:
         return
     reason = moderation.hold_reason(
         row["title"],
@@ -466,6 +493,64 @@ def update_story(
     session.commit()
 
 
+def withdraw_story(session: Session, story_id: UUID, author_id: UUID) -> None:
+    current = _lock_story(session, story_id)
+    if current is None or current["author_id"] != author_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    if current["status"] != "published":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Solo se retira una historia publicada")
+    session.execute(
+        text(
+            """
+            UPDATE stories
+            SET status = 'pending_review', published_at = NULL, review_reason = :reason
+            WHERE id = :id
+            """
+        ),
+        {"id": story_id, "reason": moderation.WITHDRAWN},
+    )
+    session.commit()
+
+
+def restore_story(session: Session, story_id: UUID, author_id: UUID, settings: Settings) -> None:
+    current = _lock_story(session, story_id)
+    if current is None or current["author_id"] != author_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    if current["status"] != "pending_review" or current["review_reason"] != moderation.WITHDRAWN:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Solo se recupera una historia retirada")
+    session.execute(text("UPDATE stories SET review_reason = NULL WHERE id = :id"), {"id": story_id})
+    settle(session, story_id, settings)
+    session.commit()
+
+
+def delete_story(session: Session, story_id: UUID, user: dict) -> list[str]:
+    """Borra la historia y devuelve las claves de sus ficheros."""
+    current = _lock_story(session, story_id)
+    if current is None or (current["author_id"] != user["id"] and user["role"] != "admin"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No está esa historia")
+    keys = session.execute(
+        text("SELECT storage_key FROM media_assets WHERE story_id = :id"), {"id": story_id}
+    ).scalars().all()
+    session.execute(text("DELETE FROM stories WHERE id = :id"), {"id": story_id})
+    session.execute(
+        text("INSERT INTO deleted_stories (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": story_id}
+    )
+    values = {"id": current["place_id"]}
+    # Primero se bloquea: así el borrado ve las historias que otra petición acabe de guardar en él.
+    session.execute(text("SELECT 1 FROM places WHERE id = :id FOR UPDATE"), values)
+    session.execute(
+        text(
+            """
+            DELETE FROM places
+            WHERE id = :id AND NOT EXISTS (SELECT 1 FROM stories WHERE place_id = places.id)
+            """
+        ),
+        values,
+    )
+    session.commit()
+    return list(keys)
+
+
 def fetch_review(session: Session) -> list[dict]:
     rows = session.execute(
         text(
@@ -476,6 +561,7 @@ def fetch_review(session: Session) -> list[dict]:
             JOIN users u ON u.id = s.author_id
             WHERE s.status = 'pending_review'
               AND s.review_reason IS DISTINCT FROM 'awaiting_media'
+              AND s.review_reason IS DISTINCT FROM 'withdrawn'
             ORDER BY s.created_at
             LIMIT 200
             """
@@ -520,6 +606,7 @@ def to_story(row: dict, media: list[dict]) -> StoryOut:
         decade_approx=row["decade_approx"],
         original_language=row["original_language"],
         license=row["license"],
+        consent_by=row["consent_by"],
         status=row["status"],
         review_reason=row["review_reason"],
         created_at=row["created_at"],
@@ -533,6 +620,7 @@ def to_story(row: dict, media: list[dict]) -> StoryOut:
             "description": row["place_description"],
             "latitude": row["latitude"],
             "longitude": row["longitude"],
+            "approximate": row["place_approximate"],
         },
         media=[
             {
@@ -564,6 +652,8 @@ def can_read(row: dict, user: dict | None) -> bool:
 def assert_publishable(session: Session, row: dict) -> None:
     if row["status"] != "pending_review":
         raise HTTPException(status.HTTP_409_CONFLICT, "Solo se publica una historia en revisión")
+    if row["review_reason"] == moderation.WITHDRAWN:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Quien la escribió ha retirado esta historia")
     has_body = bool(row["body"] and row["body"].strip())
     if not has_body and not _has_audio(session, row["id"]):
         raise HTTPException(

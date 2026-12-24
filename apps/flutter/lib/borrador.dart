@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:voces/ui/zona.dart';
 
 /// Lo que lleva escrito el asistente «Contar», guardado en el dispositivo en
 /// cada paso para no perder nada si se cierra la app.
@@ -24,6 +27,8 @@ class Borrador {
     this.paso = 1,
     this.audioRuta,
     this.audioSegundos,
+    this.aproximado = false,
+    this.permisoDe,
   }) : id = id ?? _nuevoId();
 
   /// Identificador (uuid v4) con el que se guarda la historia, el mismo en cada reintento.
@@ -59,6 +64,12 @@ class Borrador {
   String? audioRuta;
   int? audioSegundos;
 
+  /// En el mapa solo se enseña la zona.
+  bool aproximado;
+
+  /// Quién da el permiso: «self», «narrator» o «family».
+  String? permisoDe;
+
   static const _clave = 'borrador_contar';
 
   bool get vacio =>
@@ -70,10 +81,16 @@ class Borrador {
       audioRuta == null &&
       audioSegundos == null;
 
+  LatLng? get _puntoGuardado {
+    if (lat == null || lng == null) return null;
+    final p = LatLng(lat!, lng!);
+    return aproximado ? puntoDeZona(p) : p;
+  }
+
   Map<String, dynamic> toJson() => {
     'id': id,
-    'lat': lat,
-    'lng': lng,
+    'lat': _puntoGuardado?.latitude,
+    'lng': _puntoGuardado?.longitude,
     'sitio': sitio,
     'modo': modo,
     'titulo': titulo,
@@ -88,6 +105,8 @@ class Borrador {
     'paso': paso,
     'audioRuta': audioRuta,
     'audioSegundos': audioSegundos,
+    'aproximado': aproximado,
+    'permisoDe': permisoDe,
   };
 
   factory Borrador.fromJson(Map<String, dynamic> j) => Borrador(
@@ -108,6 +127,8 @@ class Borrador {
     paso: (j['paso'] as int? ?? 1).clamp(1, 4),
     audioRuta: j['audioRuta'] as String?,
     audioSegundos: j['audioSegundos'] as int?,
+    aproximado: j['aproximado'] as bool? ?? false,
+    permisoDe: j['permisoDe'] as String?,
   );
 
   static Future<Borrador?> cargar() async {
@@ -130,6 +151,13 @@ class Borrador {
   static Future<void> borrar() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_clave);
+  }
+
+  static final olvidos = ValueNotifier<int>(0);
+
+  static Future<void> olvidar() async {
+    await borrar();
+    olvidos.value++;
   }
 }
 

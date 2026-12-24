@@ -59,18 +59,40 @@ def needs_review(sender: Sender, story_id: UUID) -> None:
         story = fetch_story(session, story_id)
         if story is None or story["status"] != "pending_review":
             return
-        moderators = _users(
-            session,
-            "role IN ('curator', 'admin') AND notify_review AND id <> :author",
-            author=story["author_id"],
-        )
         message = _message(story, "review", "Hay una historia por revisar", "")
         message["body"] = f"«{story['title']}», de {story['author_name']}."
-        _send(session, sender, moderators, message)
+        _send(session, sender, _moderators(session, story["author_id"]), message)
+
+
+def hidden(sender: Sender, story_id: UUID) -> None:
+    with session_scope() as session:
+        story = fetch_story(session, story_id)
+        if story is None or story["status"] != "pending_review":
+            return
+        own = _users(session, "id = :author AND notify_own", author=story["author_id"])
+        message = _message(
+            story, "hidden", "Tu historia está en revisión", "se ha ocultado: alguien ha pedido que se vuelva a mirar."
+        )
+        _send(session, sender, own, message)
+    needs_review(sender, story_id)
+
+
+def family_request(sender: Sender, story_id: UUID) -> None:
+    with session_scope() as session:
+        story = fetch_story(session, story_id)
+        if story is None:
+            return
+        message = _message(story, "review", "Una familia pide retirar una historia", "")
+        message["body"] = f"«{story['title']}», de {story['author_name']}."
+        _send(session, sender, _moderators(session, story["author_id"]), message)
 
 
 def _message(story: dict, kind: str, title: str, tail: str) -> dict:
     return {"kind": kind, "story_id": str(story["id"]), "title": title, "body": f"«{story['title']}» {tail}"}
+
+
+def _moderators(session: Session, author_id: UUID) -> list[UUID]:
+    return _users(session, "role IN ('curator', 'admin') AND notify_review AND id <> :author", author=author_id)
 
 
 def _users(session: Session, where: str, **params) -> list[UUID]:
