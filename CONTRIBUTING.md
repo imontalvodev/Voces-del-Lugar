@@ -28,7 +28,7 @@ Estructura de ramas: `main` (producción) ← `develop` (integración) ← `fron
 
 ## Integración continua (CI)
 
-Aún no está montada (Fase 0). El plan ya está decidido y documentado internamente: lint de Markdown ahora, y jobs de backend (`pytest` + PostGIS) y frontend (`flutter analyze`/`flutter test`) activados por `paths:` en cuanto exista código en `backend/` o `apps/flutter/` respectivamente. Se añadirá como status check obligatorio a la protección de `main` en cuanto exista.
+Cada pull request pasa por `.github/workflows/ci.yml`: los tests de la API contra PostGIS, y el análisis, los tests y la compilación web de la app.
 
 ## Licencias de tu contribución
 

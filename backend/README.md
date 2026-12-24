@@ -14,10 +14,12 @@ La API queda en `http://localhost:8001` y el esquema en `http://localhost:8001/d
 
 `docker compose up` también levanta la API (servicio `api`) con la misma base.
 
-Tests (hace falta el Postgres del compose):
+Dependencias: se editan en `requirements*.in` y se fijan con `uv pip compile --python-version 3.14 requirements.in -o requirements.txt`.
+
+Tests (hace falta el Postgres del compose; con `-n` cada proceso usa su propia base):
 
 ```bash
-cd backend && ../.venv/bin/pytest
+cd backend && ../.venv/bin/pytest -n 4
 ```
 
 Contrato: [`docs/api/mvp.md`](../docs/api/mvp.md).

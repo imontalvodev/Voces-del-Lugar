@@ -1,0 +1,4 @@
+-r requirements.in
+httpx>=0.28
+pytest>=8.3
+pytest-xdist>=3.6

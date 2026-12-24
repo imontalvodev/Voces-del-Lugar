@@ -1,8 +1,11 @@
 import os
 
-os.environ["DATABASE_URL"] = "postgresql+psycopg://voces:voces@localhost:5433/voces_test"
+# Con pytest -n, cada proceso usa su propia base y su propia carpeta de audios.
+WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
+DATABASE = f"voces_test_{WORKER}" if WORKER else "voces_test"
+os.environ["DATABASE_URL"] = f"postgresql+psycopg://voces:voces@localhost:5433/{DATABASE}"
 os.environ["JWT_SECRET"] = "test-secret"
-os.environ["MEDIA_ROOT"] = "/tmp/voces-test-media"
+os.environ["MEDIA_ROOT"] = f"/tmp/voces-test-media{WORKER}"
 # Las pruebas de siempre miran la cola a mano; las del filtro la encienden.
 os.environ["AUTO_PUBLISH"] = "false"
 
@@ -27,9 +30,11 @@ def _prepare_database() -> None:
         isolation_level="AUTOCOMMIT",
     )
     with admin.connect() as conn:
-        exists = conn.execute(text("SELECT 1 FROM pg_database WHERE datname = 'voces_test'")).scalar()
+        exists = conn.execute(
+            text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": DATABASE}
+        ).scalar()
         if not exists:
-            conn.execute(text("CREATE DATABASE voces_test"))
+            conn.execute(text(f"CREATE DATABASE {DATABASE}"))
     admin.dispose()
     get_settings.cache_clear()
     reset_engine()
@@ -41,6 +46,8 @@ def database():
     try:
         _prepare_database()
     except Exception as exc:
+        if os.environ.get("CI"):
+            raise
         pytest.skip(f"Postgres no está disponible: {exc}")
     yield
 
