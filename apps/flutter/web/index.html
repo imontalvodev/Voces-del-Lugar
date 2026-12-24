@@ -42,6 +42,13 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // El motor del mapa, desde la propia web: ver web/maplibre/README.md.
+    window.flutterMapLibre = {
+      nativeFfiBaseUrl: "maplibre/0.202612.5/ffi/",
+      nativeFfiRuntimeBaseUrl: "maplibre/0.202612.5/runtime/",
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -36,9 +36,9 @@
 		# Lo que cambia en cada despliegue se revalida (ETag, barato si no cambió);
 		# el resto se guarda una hora, así el wasm de 3 MB no se pide en cada visita.
 		# (incluidas las direcciones como /historia/<id>, que sirven el index).
-		@estatico path /canvaskit/* /assets/* /icons/* /favicon.png
+		@estatico path /canvaskit/* /maplibre/* /assets/* /icons/* /favicon.png
 		header @estatico Cache-Control "public, max-age=3600"
-		@revalidar not path /canvaskit/* /assets/* /icons/* /favicon.png
+		@revalidar not path /canvaskit/* /maplibre/* /assets/* /icons/* /favicon.png
 		header @revalidar Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
