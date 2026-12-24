@@ -9,12 +9,20 @@ from sqlalchemy.orm import Session
 from voces import moderation
 from voces.config import Settings
 from voces.limits import RateLimiter
-from voces.schemas import CATEGORIES, LICENSES, PlaceIn, StoryIn, StoryOut, StoryPatch
+from voces.schemas import (
+    CATEGORIES,
+    LICENSES,
+    SYMBOL_BY_CATEGORY,
+    PlaceIn,
+    StoryIn,
+    StoryOut,
+    StoryPatch,
+)
 
 STORY_COLUMNS = """
     s.id, s.number, s.title, s.body, s.transcript, s.narrator_name, s.narrator_relation,
     s.narrator_consent, s.narrator_deceased, s.consent_recorded_at,
-    s.category, s.decade_approx, s.original_language, s.license, s.status, s.review_reason,
+    s.category, s.symbol, s.decade_approx, s.original_language, s.license, s.status, s.review_reason,
     s.created_at, s.published_at, s.author_id, u.display_name AS author_name, s.person_id,
     p.id AS place_id, p.name AS place_name, p.place_type, p.description AS place_description,
     ST_Y(p.location::geometry) AS latitude,
@@ -242,6 +250,7 @@ def _story_values(payload: StoryIn) -> dict:
         "transcript": _blank_to_none(payload.transcript),
         "narrator_deceased": payload.narrator_deceased,
         "category": payload.category,
+        "symbol": payload.symbol or SYMBOL_BY_CATEGORY[payload.category],
         "decade_approx": payload.decade_approx,
         "original_language": payload.original_language,
         "license": payload.license,
@@ -256,12 +265,13 @@ def _insert_story(session: Session, story_id: UUID, author_id: UUID, payload: St
             INSERT INTO stories (
                 id, place_id, author_id, narrator_name, narrator_relation, title, body,
                 transcript, narrator_consent, narrator_deceased, consent_recorded_at,
-                category, decade_approx, original_language, license, consent_by, status
+                category, symbol, decade_approx, original_language, license, consent_by, status
             )
             VALUES (
                 :id, :place_id, :author_id, :narrator_name, :narrator_relation, :title, :body,
                 :transcript, true, :narrator_deceased, now(),
-                :category, :decade_approx, :original_language, :license, :consent_by, 'pending_review'
+                :category, :symbol, :decade_approx, :original_language, :license, :consent_by,
+                'pending_review'
             )
             ON CONFLICT (id) DO NOTHING
             RETURNING id
@@ -290,7 +300,7 @@ def _replace_story(session: Session, story_id: UUID, author_id: UUID, payload: S
                 narrator_relation = :narrator_relation, title = :title, body = :body,
                 transcript = :transcript, narrator_consent = true,
                 narrator_deceased = :narrator_deceased, consent_recorded_at = now(),
-                category = :category, decade_approx = :decade_approx,
+                category = :category, symbol = :symbol, decade_approx = :decade_approx,
                 original_language = :original_language, license = :license, consent_by = :consent_by
             WHERE id = :id
             """
@@ -657,6 +667,7 @@ def to_story(row: dict, media: list[dict]) -> StoryOut:
         narrator_deceased=row["narrator_deceased"],
         consent_recorded_at=row["consent_recorded_at"],
         category=row["category"],
+        symbol=row["symbol"],
         decade_approx=row["decade_approx"],
         original_language=row["original_language"],
         license=row["license"],

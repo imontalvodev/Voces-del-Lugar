@@ -7,6 +7,20 @@ from pydantic import AfterValidator, BaseModel, EmailStr, Field
 
 LICENSES = ("CC-BY-SA-4.0", "CC-BY-4.0", "CC0-1.0")
 CATEGORIES = ("anecdota", "leyenda", "oficio", "tradicion", "evento", "otro")
+# La cosa con la que se ve cada historia en el mapa. La app dibuja las mismas.
+SYMBOLS = (
+    "pan", "taza", "cantaro", "pez", "bombilla", "vela", "farolillo", "luna",
+    "campana", "reloj", "radio", "guitarra", "balon", "bici", "tren", "barco",
+    "llave", "tijeras", "sombrero", "carta", "libro", "camara", "arbol", "flor",
+)  # fmt: skip
+SYMBOL_BY_CATEGORY = {
+    "anecdota": "taza",
+    "leyenda": "luna",
+    "oficio": "tijeras",
+    "tradicion": "farolillo",
+    "evento": "campana",
+    "otro": "libro",
+}
 REPORT_REASONS = ("family", "false", "offensive", "personal_data", "spam", "other")
 PLACE_TYPES = ("barrio", "pueblo", "edificio", "paraje", "otro")
 
@@ -78,6 +92,8 @@ class StoryIn(BaseModel):
     consent_by: Literal["self", "narrator", "family"] | None = None
     narrator_deceased: bool = False
     category: str = "anecdota"
+    # Sin ella, la que toca por tipo: hay versiones de la app que no la mandan.
+    symbol: Literal[SYMBOLS] | None = None
     decade_approx: int | None = Field(default=None, ge=1800, le=2100)
     original_language: str = Field(default="es", max_length=35)
     license: str = "CC-BY-SA-4.0"
@@ -120,6 +136,7 @@ class StoryOut(BaseModel):
     consent_recorded_at: datetime | None
     consent_by: str | None = None
     category: str
+    symbol: str
     decade_approx: int | None
     original_language: str
     license: str
