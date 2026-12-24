@@ -64,6 +64,12 @@ class Borrador {
   bool get vacio =>
       lat == null && sitio.trim().isEmpty && titulo.trim().isEmpty && texto.trim().isEmpty && audioRuta == null;
 
+  /// Como mucho tiene el sitio: no hay historia a medias por la que preguntar.
+  bool get sinContar =>
+      [titulo, texto, epoca, narrador, parentesco].every((t) => t.trim().isEmpty) &&
+      audioRuta == null &&
+      audioSegundos == null;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'lat': lat,

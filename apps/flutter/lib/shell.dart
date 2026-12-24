@@ -10,10 +10,13 @@ import 'package:voces/pages/map_page.dart';
 import 'package:voces/pages/revisar_page.dart';
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.api, this.inicial = Seccion.mapa});
+  const AppShell({super.key, required this.api, this.inicial = Seccion.mapa, this.conTeselas = true});
 
   final VocesApi api;
   final Seccion inicial;
+
+  /// En los tests no se piden teselas a la red.
+  final bool conTeselas;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -37,23 +40,47 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     rumbo.addListener(_seguirRumbo);
-    // El estado del mapa no existe hasta que se pinta el primer fotograma.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _hoja = _mapKey.currentState?.hojaAbierta?..addListener(_repintar);
-      _repintar();
-    });
+    widget.api.changes.addListener(_alCambiarCuenta);
+    _seccion = _permitida(widget.inicial);
+    if (kIsWeb && _seccion != widget.inicial) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _anotarDireccion());
+    }
   }
 
   @override
   void dispose() {
     rumbo.removeListener(_seguirRumbo);
+    widget.api.changes.removeListener(_alCambiarCuenta);
     _hoja?.removeListener(_repintar);
     super.dispose();
   }
 
   void _repintar() {
     if (mounted) setState(() {});
+  }
+
+  /// El estado del mapa no existe hasta que se abre su sección por primera vez.
+  void _engancharHoja() {
+    if (!mounted || _hoja != null) return;
+    final hoja = _mapKey.currentState?.hojaAbierta;
+    if (hoja == null) return;
+    _hoja = hoja..addListener(_repintar);
+    _repintar();
+  }
+
+  /// «Revisar» sin permiso es el mapa: es lo que enseña el armazón.
+  Seccion _permitida(Seccion s) =>
+      s == Seccion.revisar && !(widget.api.account?.canModerate ?? false) ? Seccion.mapa : s;
+
+  void _alCambiarCuenta() {
+    if (!mounted) return;
+    _antesDeContar = _permitida(_antesDeContar);
+    if (_permitida(_seccion) != _seccion) _ir(Seccion.mapa);
+    _repintar();
+  }
+
+  void _anotarDireccion() {
+    if (kIsWeb) SystemNavigator.routeInformationUpdated(uri: Uri(path: _seccion.ruta));
   }
 
   /// Otra pantalla pide ir a una sección o a un lugar del mapa.
@@ -71,14 +98,15 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  void _ir(Seccion seccion) {
+  void _ir(Seccion pedida) {
+    final seccion = _permitida(pedida);
     if (seccion == _seccion) {
       _pila?.popUntil((route) => route.isFirst);
       return;
     }
     if (seccion == Seccion.contar) _antesDeContar = _seccion;
     setState(() => _seccion = seccion);
-    if (kIsWeb) SystemNavigator.routeInformationUpdated(uri: Uri(path: seccion.ruta));
+    _anotarDireccion();
   }
 
   /// «Contar una historia» desde el mapa, con o sin sitio ya marcado.
@@ -108,6 +136,9 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    if (_hoja == null && _seccion == Seccion.mapa) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _engancharHoja());
+    }
     Widget pila(Seccion s, Widget raiz) => PilaSeccion(navigatorKey: _pilas[s]!, raiz: raiz, onCambio: _repintar);
     final cuenta = AccountPage(
       api: widget.api,
@@ -126,13 +157,20 @@ class _AppShellState extends State<AppShell> {
         paginas: {
           Seccion.mapa: pila(
             Seccion.mapa,
-            MapPage(key: _mapKey, api: widget.api, onCuenta: () => _ir(Seccion.cuenta), onLeaveStory: _contarEn),
+            MapPage(
+              key: _mapKey,
+              api: widget.api,
+              conTeselas: widget.conTeselas,
+              onCuenta: () => _ir(Seccion.cuenta),
+              onLeaveStory: _contarEn,
+            ),
           ),
           Seccion.contar: pila(
             Seccion.contar,
             ContarPage(
               key: _contarKey,
               api: widget.api,
+              conTeselas: widget.conTeselas,
               onSalir: () => _ir(_antesDeContar),
               onVerLoHecho: () => _ir(Seccion.cuenta),
             ),

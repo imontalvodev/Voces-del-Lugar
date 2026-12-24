@@ -100,6 +100,18 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   /// posición, no se le arrastra.
   int _moves = 0;
 
+  /// El sitio elegido se guarda para que su hoja siga aunque salga de la pantalla.
+  Lugar? _guardado;
+  LatLng? _punto;
+
+  /// Valor de [_moves] al pedir un sitio sin cargar, para recentrarlo al llegar.
+  int? _porCentrar;
+  bool _pidieronLugar = false;
+  bool _sinMedida = false;
+
+  /// Lo más que se pide de una vez.
+  static const _limite = 1000;
+
   @override
   void initState() {
     super.initState();
@@ -128,7 +140,8 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
         );
       }
     } catch (_) {}
-    if (mounted) setState(() => _inicio = inicio);
+    // «Ver en el mapa» puede haber fijado ya dónde empezar.
+    if (mounted) setState(() => _inicio ??= inicio);
   }
 
   Future<void> _guardarCentro() async {
@@ -147,10 +160,16 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   /// Abre el mapa en un lugar con sus historias («Ver en el mapa»).
   void mostrarLugar(String lugarId, LatLng punto) {
     _moves++;
+    // Una respuesta de antes de pedirlo no debe cerrarlo.
+    _reloadTicket++;
+    _pidieronLugar = true;
     setState(() {
       // Un filtro puesto podría esconder justo el sitio que se pide.
       _categoria = null;
       _lugarId = lugarId;
+      _punto = punto;
+      _guardado = _lugares.where((l) => l.id == lugarId).firstOrNull;
+      _porCentrar = _guardado == null ? _moves : null;
       _grupo = null;
       _pin = null;
       _lista = false;
@@ -172,31 +191,69 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     return _lugaresFiltrados;
   }
 
-  Lugar? get _lugar => _lugares.where((l) => l.id == _lugarId).firstOrNull;
+  Lugar? get _lugar {
+    final id = _lugarId;
+    if (id == null) return null;
+    return _lugares.where((l) => l.id == id).firstOrNull ?? (_guardado?.id == id ? _guardado : null);
+  }
 
   Future<void> reload() async {
     if (!_ready || !mounted) return;
+    final camara = _map.camera;
+    final medida = camara.nonRotatedSize;
+    // Sin componer todavía, el recuadro sale invertido y la API lo rechaza.
+    _sinMedida = !(medida.width.isFinite && medida.height.isFinite && medida.width > 0 && medida.height > 0);
+    if (_sinMedida) return;
     final ticket = ++_reloadTicket;
-    final bounds = _map.camera.visibleBounds;
-    // Muy alejado, el recuadro puede dar la vuelta al mundo: entonces se pide entero.
-    final wraps = bounds.west >= bounds.east || bounds.east - bounds.west >= 360;
+    var pedido = false;
     try {
+      final bounds = camara.visibleBounds;
+      if (bounds.south >= bounds.north) {
+        _sinMedida = true;
+        return;
+      }
+      pedido = true;
+      // Muy alejado, el recuadro puede dar la vuelta al mundo: entonces se pide entero.
+      final wraps = bounds.west >= bounds.east || bounds.east - bounds.west >= 360;
       final stories = await widget.api.mapStories(
         wraps ? -180 : bounds.west,
         bounds.south,
         wraps ? 180 : bounds.east,
         bounds.north,
+        limit: _limite,
       );
       if (!mounted || ticket != _reloadTicket) return;
+      final faltaba = _lugar == null;
       setState(() {
         _stories = stories;
         _sinConexion = false;
-        if (_lugarId != null && stories.every((s) => s.placeId != _lugarId)) _lugarId = null;
+        final id = _lugarId;
+        if (id == null) return;
+        final suyas = stories
+            .where((s) => s.placeId == id && (_categoria == null || s.category == _categoria))
+            .toList();
+        final punto = _punto;
+        if (suyas.isNotEmpty) {
+          _guardado = lugaresDe(suyas).first;
+        } else if (punto != null &&
+            // Una respuesta recortada no demuestra que se haya retirado.
+            stories.length < _limite &&
+            punto.latitude >= bounds.south &&
+            punto.latitude <= bounds.north &&
+            (wraps || (punto.longitude >= bounds.west && punto.longitude <= bounds.east))) {
+          _lugarId = null;
+        }
       });
+      final lugar = _lugar;
+      if (faltaba && lugar != null && _porCentrar == _moves) {
+        _porCentrar = null;
+        // La hoja crece al llegar las historias y taparía la chincheta.
+        _irASitio(lugar.punto, 16);
+      }
     } catch (_) {
       if (mounted && ticket == _reloadTicket) setState(() => _sinConexion = true);
     } finally {
-      if (mounted && ticket == _reloadTicket) setState(() => _cargando = false);
+      if (pedido && mounted && ticket == _reloadTicket) setState(() => _cargando = false);
     }
   }
 
@@ -209,8 +266,10 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   }
 
   void _goToPlace(PlaceHit hit) {
+    _moves++;
     setState(() {
       _lugarId = null;
+      _pin = null;
       _grupo = null;
       _lista = false;
       _sinUbicacion = false;
@@ -221,6 +280,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   /// Al abrir, si ya hay permiso, el mapa empieza donde está quien mira.
   Future<void> _startNearUser() async {
     if (await widget.permiso() case 'whileInUse' || 'always') {
+      if (_pidieronLugar || _lugarId != null) return;
       final moves = _moves;
       final point = await widget.locate(ask: false);
       if (!mounted || point == null || moves != _moves) return;
@@ -283,10 +343,9 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     }
     final distanceKm = const Distance().as(LengthUnit.Kilometer, from, to);
     final dip = math.min(3.0, math.log(1 + distanceKm) / 2);
-    final curve = CurvedAnimation(parent: _flight, curve: curvaVdl);
     if (_flightStep != null) _flight.removeListener(_flightStep!);
     _flightStep = () {
-      final t = curve.value;
+      final t = curvaVdl.transform(_flight.value);
       final lat = from.latitude + (to.latitude - from.latitude) * t;
       final lon = from.longitude + (to.longitude - from.longitude) * t;
       final z = fromZoom + (zoom - fromZoom) * t - dip * math.sin(math.pi * t);
@@ -314,6 +373,9 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     _moves++;
     setState(() {
       _lugarId = lugar.id;
+      _guardado = lugar;
+      _punto = lugar.punto;
+      _porCentrar = null;
       _grupo = null;
       _pin = null;
       _lista = false;
@@ -377,6 +439,16 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   @override
   void setState(VoidCallback fn) {
     super.setState(fn);
+    // Avisar mientras se compone haría reconstruir al armazón a destiempo.
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _avisarHoja());
+    } else {
+      _avisarHoja();
+    }
+  }
+
+  void _avisarHoja() {
+    if (!mounted) return;
     _hojaAbierta.value = _lugarId != null || _grupo != null || _pin != null || _lista;
   }
 
@@ -396,7 +468,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   void _zoom(double delta) {
     _moves++;
     final camera = _map.camera;
-    _flyTo(camera.center, (camera.zoom + delta).clamp(3.0, 18.0));
+    _flyTo(camera.center, (camera.zoom + delta).clamp(3.0, _zoomMaximo));
   }
 
   void _contarCentro() {
@@ -689,6 +761,9 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
       return '${recuentoHistorias(n)} en este punto';
     }
     final n = _filtradas.length;
+    if (n > 0 && _stories.length >= _limite) {
+      return 'Más de ${_categoria == null ? '$_limite historias' : recuentoHistorias(n)} en esta zona';
+    }
     return n == 0 ? 'Aquí todavía no hay historias' : '${recuentoHistorias(n)} en esta zona';
   }
 
@@ -977,7 +1052,11 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
           }),
           onPositionChanged: (camara, _) => _alMover(camara.zoom),
           onMapEvent: (event) {
-            if (event.source != MapEventSource.mapController && event.source != MapEventSource.nonRotatedSizeChange) {
+            if (event.source == MapEventSource.nonRotatedSizeChange) {
+              if (_sinMedida) reload();
+            } else if (event.source != MapEventSource.mapController) {
+              // Un gesto manda sobre el vuelo; sin cancelar, para que aún recargue.
+              if (_flight.isAnimating) _flight.stop(canceled: false);
               _moves++;
               _scheduleReload();
             }

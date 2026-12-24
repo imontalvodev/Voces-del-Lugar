@@ -97,6 +97,10 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   bool _audioPerdido = false;
   bool _publicada = false;
   Timer? _guardado;
+  Timer? _porFijar;
+
+  /// La persona ha movido el mapa desde la última vez que el punto se puso solo.
+  bool _movidoAMano = false;
   late final Future<void> _recuperado;
 
   @override
@@ -112,6 +116,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   @override
   void dispose() {
     _guardado?.cancel();
+    _porFijar?.cancel();
     for (final c in [_sitio, _titulo, _epoca, _texto, _narrador, _parentesco]) {
       c.dispose();
     }
@@ -169,7 +174,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     if (!mounted || _guardando) return;
     if (_paso == 5) {
       await _otra();
-    } else if (!_b.vacio || _grabacion != null || _archivo != null) {
+    } else if (!_b.sinContar || _grabacion != null || _archivo != null) {
       final nueva = await confirmar(
         context,
         titulo: 'Tienes una historia a medias',
@@ -180,6 +185,9 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       );
       if (!nueva) return;
       await _otra();
+    } else {
+      // El nombre era del sitio de antes.
+      _sitio.clear();
     }
     if (!mounted) return;
     setState(() {
@@ -237,6 +245,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   Future<void> _siguiente() async {
     if (_paso == 2) await _grabador.currentState?.terminarSiGraba();
     if (!mounted) return;
+    if (_paso == 1 && _movidoAMano) _pararYFijar();
     if (_paso == 1 && !_sitioListo) return setState(() => _intentoSitio = true);
     if (_paso == 2 && !_historiaLista) return setState(() => _intentoHistoria = true);
     await _irA(_paso + 1);
@@ -705,14 +714,33 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     });
   }
 
+  void _yaNoEsAMano() {
+    _porFijar?.cancel();
+    _movidoAMano = false;
+  }
+
+  void _pararYFijar() {
+    _vuelo.stop();
+    final centro = _mapa.camera.center;
+    final zoom = _mapa.camera.zoom;
+    // flutter_map solo corta la inercia si el controlador mueve de verdad la
+    // cámara: un paso mínimo y vuelta.
+    _mapa.move(LatLng(centro.latitude + 1e-9, centro.longitude), zoom);
+    _mapa.move(centro, zoom);
+    _yaNoEsAMano();
+    _fijar();
+  }
+
   void _mover(LatLng centro, double zoom) {
     _vuelo.stop();
     _mapa.move(centro, zoom);
+    _yaNoEsAMano();
     _fijar();
   }
 
   void _tocar(LatLng p) {
     _vuelo.stop();
+    _yaNoEsAMano();
     final camara = _mapa.camera;
     final zoom = camara.zoom < 14 ? 17.0 : camara.zoom;
     _cambiar(() {
@@ -745,6 +773,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _vuelo.stop();
+      _yaNoEsAMano();
       try {
         _mapa.move(punto, 17);
       } catch (_) {}
@@ -779,6 +808,17 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                         e is MapEventScrollWheelZoom ||
                         e.source == MapEventSource.keyboard) {
                       _fijar();
+                    }
+                    // Hay gestos, como el zoom con un dedo, que no avisan al
+                    // terminar: se fija cuando el mapa deja de moverse.
+                    if (e is MapEventWithMove &&
+                        e.source != MapEventSource.mapController &&
+                        e.source != MapEventSource.nonRotatedSizeChange) {
+                      _movidoAMano = true;
+                      _porFijar?.cancel();
+                      _porFijar = Timer(const Duration(milliseconds: 200), () {
+                        if (mounted && _paso == 1) _fijar();
+                      });
                     }
                   },
                 ),
@@ -824,7 +864,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                 clipBehavior: Clip.none,
                 child: BuscadorLugares(
                   api: widget.api,
-                  onLugar: (lugar) => _mover(lugar.point, lugar.isSettlement ? 15 : 17),
+                  onLugar: (lugar) => _mover(lugar.point, lugar.isSettlement ? 13.5 : 17),
                 ),
               ),
             ),

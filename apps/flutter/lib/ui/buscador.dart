@@ -172,81 +172,84 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
         ],
       ),
     );
-    if (!_buscando && _lugares.isEmpty && _aviso == null) return campo;
+    final hayCaja = _buscando || _lugares.isNotEmpty || _aviso != null;
     final mensaje = _buscando ? 'Buscando lugares…' : _aviso;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Siempre dentro de la columna: si el campo cambiara de sitio al salir la
+        // caja, se reharía y el teclado se cerraría a media palabra.
         campo,
-        const SizedBox(height: 8),
-        Flexible(
-          child: Container(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
-            decoration: BoxDecoration(
-              color: c.superficie,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [sombraPlaca(c, 4)],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: Semantics(
-                container: true,
-                label: 'Lugares encontrados',
-                child: SingleChildScrollView(
-                  child: mensaje != null
-                      ? Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              mensaje,
-                              style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700, color: c.piedra),
+        if (hayCaja) const SizedBox(height: 8),
+        if (hayCaja)
+          Flexible(
+            child: Container(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+              decoration: BoxDecoration(
+                color: c.superficie,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [sombraPlaca(c, 4)],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: Semantics(
+                  container: true,
+                  label: 'Lugares encontrados',
+                  child: SingleChildScrollView(
+                    child: mensaje != null
+                        ? Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                mensaje,
+                                style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700, color: c.piedra),
+                              ),
                             ),
-                          ),
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final (i, lugar) in _lugares.indexed)
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: i == 0 ? c.acentoVelo : null,
-                                  border: i == 0 ? null : Border(top: BorderSide(color: c.filete, width: 1.5)),
-                                ),
-                                child: PlacaPulsable(
-                                  onPressed: () => _elegir(lugar),
-                                  hunde: false,
-                                  radio: 0,
-                                  minimo: const Size(48, 60),
-                                  alineacion: Alignment.centerLeft,
-                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        lugar.name,
-                                        style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
-                                      ),
-                                      if (lugar.context.isNotEmpty || lugar.kindLabel.isNotEmpty)
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final (i, lugar) in _lugares.indexed)
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: i == 0 ? c.acentoVelo : null,
+                                    border: i == 0 ? null : Border(top: BorderSide(color: c.filete, width: 1.5)),
+                                  ),
+                                  child: PlacaPulsable(
+                                    onPressed: () => _elegir(lugar),
+                                    hunde: false,
+                                    radio: 0,
+                                    minimo: const Size(48, 60),
+                                    alineacion: Alignment.centerLeft,
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
                                         Text(
-                                          [
-                                            if (lugar.kindLabel.isNotEmpty) lugar.kindLabel,
-                                            if (lugar.context.isNotEmpty) lugar.context,
-                                          ].join(' · '),
-                                          style: letra.bodySmall!.copyWith(color: c.piedra),
+                                          lugar.name,
+                                          style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
                                         ),
-                                    ],
+                                        if (lugar.context.isNotEmpty || lugar.kindLabel.isNotEmpty)
+                                          Text(
+                                            [
+                                              if (lugar.kindLabel.isNotEmpty) lugar.kindLabel,
+                                              if (lugar.context.isNotEmpty) lugar.context,
+                                            ].join(' · '),
+                                            style: letra.bodySmall!.copyWith(color: c.piedra),
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

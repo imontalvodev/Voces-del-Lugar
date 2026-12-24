@@ -19,6 +19,7 @@ import 'package:voces/pages/contar_page.dart';
 import 'package:voces/permisos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/buscador.dart';
 
 import 'apoyo/canal_falso.dart';
 
@@ -270,6 +271,85 @@ void main() {
     expect(find.text('¿Dónde pasó?'), findsOneWidget);
   });
 
+  testWidgets('Siguiente con el mapa aún deslizando guarda lo que hay bajo el pin', (tester) async {
+    await _asistente(tester);
+    await _marcarSitio(tester);
+    await tester.enterText(find.byType(TextField).last, 'La fuente');
+    await tester.pumpAndSettle();
+    final mapa = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+
+    await tester.fling(find.byType(FlutterMap), const Offset(120, 0), 2000);
+    final alSoltar = mapa.camera.center;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final alPulsar = mapa.camera.center;
+    expect(alPulsar, isNot(alSoltar));
+
+    await tester.tap(find.text('Siguiente: historia').last);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final borrador = await Borrador.cargar();
+    expect(borrador!.lat, closeTo(alPulsar.latitude, 1e-8));
+    expect(borrador.lng, closeTo(alPulsar.longitude, 1e-8));
+  });
+
+  testWidgets('tras acercar con un solo dedo el sitio queda marcado', (tester) async {
+    await _asistente(tester);
+    await _marcarSitio(tester);
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.byTooltip('Alejar'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Sitio marcado'), findsNothing);
+
+    final centro = tester.getCenter(find.byType(FlutterMap));
+    final primero = await tester.startGesture(centro);
+    await primero.up();
+    await tester.pump(const Duration(milliseconds: 50));
+    final dedo = await tester.startGesture(centro);
+    for (var i = 0; i < 6; i++) {
+      await dedo.moveBy(const Offset(0, 30));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await dedo.up();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sitio marcado'), findsOneWidget);
+  });
+
+  testWidgets('elegir un pueblo en el buscador pide acercar más', (tester) async {
+    await _asistente(tester);
+    final buscador = tester.widget<BuscadorLugares>(find.byType(BuscadorLugares));
+
+    buscador.onLugar(PlaceHit(label: 'Ayllón', latitude: 41.4, longitude: -3.37, kind: 'village'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sitio marcado'), findsNothing);
+
+    buscador.onLugar(PlaceHit(label: 'Calle Real', latitude: 41.4, longitude: -3.37, kind: 'residential'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sitio marcado'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('con solo el sitio apuntado, empezar en otro no pregunta', (tester) async {
+    final clave = GlobalKey<ContarPageState>();
+    final soloSitio = Borrador()
+      ..sitio = 'La fuente'
+      ..lat = 40.2
+      ..lng = -3.7;
+    await _asistente(tester, borrador: soloSitio, clave: clave);
+
+    await clave.currentState!.empezarEn(const LatLng(41, -4), 'El lavadero');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Tienes una historia a medias'), findsNothing);
+    final borrador = (await Borrador.cargar())!;
+    expect([borrador.sitio, borrador.lat, borrador.lng], ['El lavadero', 41, -4]);
+  });
+
   testWidgets('empezarEn guarda el punto exacto', (tester) async {
     final clave = GlobalKey<ContarPageState>();
     await _asistente(tester, clave: clave);
@@ -509,7 +589,8 @@ void main() {
     final aMedias = Borrador()
       ..sitio = 'La fuente'
       ..lat = 40.2
-      ..lng = -3.7;
+      ..lng = -3.7
+      ..titulo = 'La helada';
     await _asistente(tester, borrador: aMedias, clave: clave);
     clave.currentState!.empezarEn(const LatLng(41, -4), 'El lavadero').ignore();
     await tester.pumpAndSettle();

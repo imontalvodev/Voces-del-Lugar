@@ -1,8 +1,67 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:voces/api.dart';
 import 'package:voces/navegacion.dart';
+import 'package:voces/shell.dart';
+import 'package:voces/theme/letra.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/ficha.dart';
+
+Map<String, dynamic> _historia(int i, String lugar, double lat) => {
+  'id': 's$i',
+  'number': i,
+  'title': 'Historia $i',
+  'narrator_name': 'Carmen Ruiz',
+  'narrator_relation': 'abuela',
+  'decade_approx': 1950,
+  'license': 'CC-BY-SA-4.0',
+  'status': 'published',
+  'category': 'anecdota',
+  'place': {'id': lugar, 'name': lugar, 'latitude': lat, 'longitude': -3.7},
+  'media': <dynamic>[],
+};
+
+/// Monta la app entera, con dos sitios en el mapa y la cola de revisión vacía.
+Future<VocesApi> _app(WidgetTester tester, {required Seccion inicial, String? rol}) async {
+  SharedPreferences.setMockInitialValues({});
+  tester.view.physicalSize = const Size(412, 915);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final api = VocesApi(
+    client: MockClient((request) async {
+      final mapa = request.url.path.endsWith('/stories/map');
+      return http.Response(jsonEncode(mapa ? [_historia(1, 'plaza', 40.2), _historia(2, 'ancha', 42.2)] : []), 200);
+    }),
+  );
+  if (rol != null) {
+    api.account = Account(token: 't', id: 'u1', displayName: 'Lucía', role: rol, email: 'lucia@correo.es');
+  }
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: vdlTheme(VdlColors.claro, Brightness.light),
+      builder: (context, child) => EscalaLetra(preferencia: PreferenciaLetra(TamanoLetra.normal), child: child!),
+      home: AppShell(api: api, inicial: inicial, conTeselas: false),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return api;
+}
+
+Seccion _seccionDeLaShell(WidgetTester tester) => tester.widget<Armazon>(find.byType(Armazon)).seccion;
+
+/// Deja pasar la espera del doble toque y la recarga del mapa.
+Future<void> _asentar(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+}
 
 /// Monta el armazón y devuelve cómo cambiar de sección.
 Future<ValueChanged<Seccion>> _armazon(
@@ -99,5 +158,31 @@ void main() {
     ir(Seccion.mapa);
     await tester.pumpAndSettle();
     expect(find.text('Ficha abierta'), findsOneWidget);
+  });
+
+  testWidgets('entrando por «Cuenta», Atrás en el mapa cierra la hoja abierta', (tester) async {
+    await _app(tester, inicial: Seccion.cuenta);
+    irA(Seccion.mapa);
+    await _asentar(tester);
+    await tester.tap(find.text('2 historias en esta zona'));
+    await _asentar(tester);
+    expect(find.byType(FichaHistoria), findsNWidgets(2));
+    await tester.binding.handlePopRoute();
+    await _asentar(tester);
+    expect(find.byType(FichaHistoria), findsNothing);
+  });
+
+  testWidgets('sin permiso, /revisar es el mapa', (tester) async {
+    await _app(tester, inicial: Seccion.revisar, rol: 'contributor');
+    expect(_seccionDeLaShell(tester), Seccion.mapa);
+  });
+
+  testWidgets('al perder el permiso en «Por revisar», la shell pasa al mapa', (tester) async {
+    final api = await _app(tester, inicial: Seccion.revisar, rol: 'curator');
+    expect(_seccionDeLaShell(tester), Seccion.revisar);
+    await api.logout();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _asentar(tester);
+    expect(_seccionDeLaShell(tester), Seccion.mapa);
   });
 }

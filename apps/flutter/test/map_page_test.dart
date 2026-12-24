@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -58,6 +60,7 @@ Future<_Llamadas> _mapa(
   LatLng? posicion,
   String permiso = 'denied',
   List<Map<String, dynamic>> lugares = const [],
+  Future<LatLng?>? espera,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = ventana;
@@ -87,7 +90,7 @@ Future<_Llamadas> _mapa(
           abrirAjustes: () async => llamadas.ajustes++,
           locate: ({bool ask = true}) async {
             llamadas.pedidas.add(ask);
-            return posicion;
+            return espera ?? posicion;
           },
         ),
       ),
@@ -106,7 +109,98 @@ Future<void> _tocar(WidgetTester tester, Finder que) async {
   await tester.pumpAndSettle();
 }
 
+MapController _camara(WidgetTester tester) => tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+
 void main() {
+  testWidgets('sin componer no pide nada y carga al tener tamaño', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final pedidas = <Uri>[];
+    final api = VocesApi(
+      client: MockClient((request) async {
+        pedidas.add(request.url);
+        return http.Response('[]', 200);
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: vdlTheme(VdlColors.claro, Brightness.light),
+        initialRoute: '/historia',
+        routes: {
+          '/': (_) => Scaffold(
+            body: MapPage(
+              api: api,
+              conTeselas: false,
+              onLeaveStory: (punto, [nombre]) {},
+              onCuenta: () {},
+              permiso: () async => 'denied',
+              abrirAjustes: () async {},
+              locate: ({bool ask = true}) async => null,
+            ),
+          ),
+          '/historia': (_) => const Scaffold(body: Text('historia')),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(pedidas, isEmpty);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    expect(pedidas, isNotEmpty);
+    expect(find.text('Volver a intentarlo'), findsNothing);
+  });
+
+  testWidgets('elegir un lugar buscado descarta la ubicación pendiente', (tester) async {
+    final posicion = Completer<LatLng?>();
+    await _mapa(
+      tester,
+      permiso: 'whileInUse',
+      espera: posicion.future,
+      lugares: [
+        {'label': 'Lavapiés, Centro, Madrid', 'latitude': 40.4, 'longitude': -3.7, 'kind': 'suburb'},
+      ],
+    );
+    await tester.enterText(find.byType(TextField), 'Lav');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    await _tocar(tester, find.text('Lavapiés'));
+    posicion.complete(const LatLng(41.8, -2.4));
+    await tester.pumpAndSettle();
+    expect(_camara(tester).camera.center.latitude, closeTo(40.4, 0.05));
+  });
+
+  testWidgets('con mil historias dice que hay más', (tester) async {
+    await _mapa(tester, historias: [for (var i = 0; i < 1000; i++) _historia(i)]);
+    expect(find.text('Más de 1000 historias en esta zona'), findsOneWidget);
+  });
+
+  testWidgets('la hoja sigue al salir de pantalla y se cierra si el sitio se retira', (tester) async {
+    final historias = [_historia(1)];
+    await _mapa(tester, historias: historias);
+    await _tocar(tester, find.byType(Chincheta));
+    historias.clear();
+    final mapa = tester.state<MapPageState>(find.byType(MapPage));
+    _camara(tester).move(const LatLng(43, -8), 15);
+    mapa.reload();
+    await tester.pumpAndSettle();
+    expect(find.text('Contar otra de este sitio'), findsOneWidget);
+    _camara(tester).move(const LatLng(40.2, -3.7), 15);
+    mapa.reload();
+    await tester.pumpAndSettle();
+    expect(find.text('Contar otra de este sitio'), findsNothing);
+  });
+
+  testWidgets('un gesto detiene el vuelo', (tester) async {
+    await _mapa(tester);
+    tester.state<MapPageState>(find.byType(MapPage)).mostrarLugar('plaza', const LatLng(43, -8));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    final centro = _camara(tester).camera.center;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(_camara(tester).camera.center, centro);
+  });
+
   testWidgets('una chincheta por lugar con su recuento', (tester) async {
     await _mapa(tester, historias: [_historia(1), _historia(2), _ancha(3)]);
     expect(find.byType(Chincheta), findsNWidgets(2));
