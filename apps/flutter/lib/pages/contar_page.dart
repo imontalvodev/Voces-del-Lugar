@@ -32,13 +32,21 @@ import 'package:voces/ui/permiso.dart';
 import 'package:voces/ui/pedir_avisos.dart';
 import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/chinchetas.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/sello.dart';
 import 'package:voces/ui/zona.dart';
 
-const _nombresPaso = ['Sitio', 'Historia', 'Quién', 'Permiso'];
+const _nombresPaso = ['Sitio', 'Cosa', 'Cuándo', 'Historia', 'Quién', 'Permiso'];
 
-/// Asistente «Contar» en cuatro pasos (Sitio, Historia, Quién y Permiso) y la
-/// confirmación. El borrador se guarda en el dispositivo en cada paso.
+const _pasoDeSitio = 1;
+const _pasoDeCosa = 2;
+const _pasoDeCuando = 3;
+const _pasoDeHistoria = 4;
+const _pasoDeQuien = 5;
+const _pasoDePermiso = 6;
+const _pasoHecho = 7;
+
+/// Asistente «Contar» en seis pasos cortos y la confirmación. El borrador se guarda en el dispositivo en cada paso.
 class ContarPage extends StatefulWidget {
   const ContarPage({
     super.key,
@@ -63,7 +71,7 @@ class ContarPage extends StatefulWidget {
 
 class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMixin {
   Borrador _b = Borrador();
-  int _paso = 1;
+  int _paso = _pasoDeSitio;
   final _mapa = MapController();
   late final AnimationController _vuelo;
   ({LatLng desde, LatLng hasta, double zoomDesde, double zoomHasta})? _viaje;
@@ -82,6 +90,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   List<PersonaConocida> _conocidas = const [];
   String? _conocidasDe;
   bool _intentoSitio = false;
+  bool _intentoCosa = false;
   bool _intentoHistoria = false;
   bool _intentoGuardar = false;
   bool _guardando = false;
@@ -215,7 +224,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     // En la web la grabación no queda en el borrador: solo su duración.
     if (grabacion == null && b.audioSegundos != null) {
       perdido = true;
-      if (b.modo == 'grabar' && b.paso > 2) b.paso = 2;
+      if (b.modo == 'grabar' && b.paso > _pasoDeHistoria) b.paso = _pasoDeHistoria;
     }
     final fotos = await _presentes([for (final f in b.fotos) FotoElegida(id: f.id, ruta: f.ruta)]);
     b.fotos = [for (final f in fotos) (id: f.id, ruta: f.ruta)];
@@ -239,7 +248,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       _audioPerdido = perdido;
       _fotos = fotos;
     });
-    if (_paso == 3) _pedirConocidas();
+    if (_paso == _pasoDeQuien) _pedirConocidas();
     final punto = _punto;
     if (punto != null) _centrar(punto);
   }
@@ -249,7 +258,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     await _recuperado;
     await _grabador.currentState?.terminarSiGraba();
     if (!mounted || _guardando) return;
-    if (_paso == 5) {
+    if (_paso == _pasoHecho) {
       await _otra();
     } else if (!_b.sinContar || _grabacion != null || _archivo != null) {
       final nueva = await confirmar(
@@ -268,7 +277,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     }
     if (!mounted) return;
     setState(() {
-      _paso = 1;
+      _paso = _pasoDeSitio;
       _b
         ..aproximado = aproximado
         ..lat = punto.latitude
@@ -288,7 +297,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       ..texto = _texto.text
       ..narrador = _narrador.text
       ..parentesco = _parentesco.text
-      ..paso = _paso.clamp(1, 4)
+      ..paso = _paso.clamp(_pasoDeSitio, _pasoDePermiso)
       ..audioRuta = _grabacion?.ruta
       ..audioSegundos = _grabacion?.duracion.inSeconds;
     _guardado?.cancel();
@@ -322,30 +331,36 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     _ => _archivo != null,
   };
 
-  bool get _historiaLista => _hayHistoria && _titulo.text.trim().isNotEmpty && _b.tipo != null;
+  bool get _historiaLista => _hayHistoria && _titulo.text.trim().isNotEmpty;
 
   Future<void> _irA(int paso) async {
     // Lo que se está grabando se termina y se queda, no se pierde al salir del paso.
     await _grabador.currentState?.terminarSiGraba();
     if (!mounted) return;
     _cambiar(() => _paso = paso);
-    if (paso == 3) _pedirConocidas();
+    if (paso == _pasoDeQuien) _pedirConocidas();
     if (_desplazamiento.hasClients) _desplazamiento.jumpTo(0);
   }
 
   Future<void> _siguiente() async {
-    if (_paso == 2) await _grabador.currentState?.terminarSiGraba();
+    if (_paso == _pasoDeHistoria) await _grabador.currentState?.terminarSiGraba();
     if (!mounted) return;
-    if (_paso == 1 && _movidoAMano) _pararYFijar();
-    if (_paso == 1 && !_sitioListo) return setState(() => _intentoSitio = true);
-    if (_paso == 2 && !_historiaLista) return setState(() => _intentoHistoria = true);
+    if (_paso == _pasoDeSitio && _movidoAMano) _pararYFijar();
+    if (_paso == _pasoDeSitio && !_sitioListo) return setState(() => _intentoSitio = true);
+    if (_paso == _pasoDeCosa && _b.cosa == null) {
+      setState(() => _intentoCosa = true);
+      // El aviso va arriba del todo: con la lista desplazada no se vería.
+      if (_desplazamiento.hasClients) _desplazamiento.jumpTo(0);
+      return;
+    }
+    if (_paso == _pasoDeHistoria && !_historiaLista) return setState(() => _intentoHistoria = true);
     await _irA(_paso + 1);
   }
 
   /// Atrás del sistema o del asistente: paso anterior; en el primero, pregunta.
   Future<void> atras() async {
     if (_guardando) return;
-    if (_paso == 5) return _otra(salir: true);
+    if (_paso == _pasoHecho) return _otra(salir: true);
     if (_paso > 1) return _irA(_paso - 1);
     await _salir();
   }
@@ -406,10 +421,10 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       _fotosSubidas.clear();
       _conocidas = const [];
       _conocidasDe = null;
-      _paso = 1;
+      _paso = _pasoDeSitio;
       _grabacion = null;
       _archivo = null;
-      _intentoSitio = _intentoHistoria = _intentoGuardar = _errorGuardar = false;
+      _intentoSitio = _intentoCosa = _intentoHistoria = _intentoGuardar = _errorGuardar = false;
       _creada = null;
       _subido = _intentado = null;
       _audioPerdido = false;
@@ -460,12 +475,17 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     if (fotos.length != _fotos.length) _ponerFotos(fotos);
     if (!_sitioListo) {
       setState(() => _intentoSitio = true);
-      await _irA(1);
+      await _irA(_pasoDeSitio);
+      return false;
+    }
+    if (_b.cosa == null) {
+      setState(() => _intentoCosa = true);
+      await _irA(_pasoDeCosa);
       return false;
     }
     if (!_historiaLista) {
       setState(() => _intentoHistoria = true);
-      await _irA(2);
+      await _irA(_pasoDeHistoria);
       return false;
     }
     return true;
@@ -510,7 +530,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         point: b.aproximado ? puntoDeZona(LatLng(b.lat!, b.lng!)) : LatLng(b.lat!, b.lng!),
         approximate: b.aproximado,
         consentBy: b.permisoDe,
-        category: b.tipo ?? 'otro',
+        symbol: b.cosa!,
         decade: decadaDeEpoca(_epoca.text),
       );
       if (otroBorrador()) return;
@@ -593,7 +613,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       setState(() {
         _creada = creada;
         _publicada = publica;
-        _paso = 5;
+        _paso = _pasoHecho;
       });
       if (_desplazamiento.hasClients) _desplazamiento.jumpTo(0);
       if (publica) mostrarNotificacion(context, 'Publicada. Ya está en el mapa.');
@@ -658,13 +678,15 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   Widget build(BuildContext context) {
     final amplio = tamano(context) == Vdl.amplio;
     final cuerpo = switch (_paso) {
-      1 => _pasoSitio(context),
-      2 => _pasoHistoria(context),
-      3 => _pasoQuien(context),
-      4 => _pasoPermiso(context),
+      _pasoDeSitio => _pasoSitio(context),
+      _pasoDeCosa => _pasoCosa(context),
+      _pasoDeCuando => _pasoCuando(context),
+      _pasoDeHistoria => _pasoHistoria(context),
+      _pasoDeQuien => _pasoQuien(context),
+      _pasoDePermiso => _pasoPermiso(context),
       _ => _hecho(context),
     };
-    final pie = _paso <= 4 ? _pie(context) : null;
+    final pie = _paso <= _pasoDePermiso ? _pie(context) : null;
     final moderador = widget.api.account?.canModerate ?? false;
     return PopScope(
       canPop: false,
@@ -676,9 +698,9 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           bottom: false,
           child: Column(
             children: [
-              if (_paso <= 4) _cabecera(context),
+              if (_paso <= _pasoDePermiso) _cabecera(context),
               Expanded(
-                child: _paso == 1 && !amplio
+                child: _paso == _pasoDeSitio && !amplio
                     ? cuerpo
                     : SingleChildScrollView(
                         controller: _desplazamiento,
@@ -702,7 +724,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                                     )
                                   else
                                     cuerpo,
-                                  if (!amplio && _paso == 4 && moderador) ...[
+                                  if (!amplio && _paso == _pasoDePermiso && moderador) ...[
                                     const SizedBox(height: 16),
                                     BotonPlaca(
                                       etiqueta: 'Guardar y publicar en el mapa',
@@ -760,7 +782,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'Contar una historia',
-                        style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w800),
+                        style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -780,12 +802,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     final c = VdlColors.of(context);
     final amplio = tamano(context) == Vdl.amplio;
     final moderador = widget.api.account?.canModerate ?? false;
-    final siguiente = _paso < 4
-        ? BotonPlaca(
-            etiqueta: 'Siguiente: ${_paso == 2 ? 'quién la cuenta' : _nombresPaso[_paso].toLowerCase()}',
-            expandir: !amplio,
-            onPressed: _siguiente,
-          )
+    final siguiente = _paso < _pasoDePermiso
+        ? BotonPlaca(etiqueta: 'Seguir', expandir: !amplio, onPressed: _siguiente)
         : BotonPlaca(
             etiqueta: 'Guardar la historia',
             cargando: _guardando ? 'Guardando…' : null,
@@ -806,7 +824,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         if (atras != null) const SizedBox(width: 10),
         if (amplio) ...[
           const Spacer(),
-          if (_paso == 4 && moderador) ...[
+          if (_paso == _pasoDePermiso && moderador) ...[
             BotonPlaca(
               etiqueta: 'Guardar y publicar en el mapa',
               variante: VarianteBoton.secundario,
@@ -899,7 +917,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
 
   void _volar() {
     final v = _viaje;
-    if (v == null || _paso != 1) return;
+    if (v == null || _paso != _pasoDeSitio) return;
     final t = curvaVdl.transform(_vuelo.value);
     _mapa.move(
       LatLng(
@@ -958,7 +976,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                       _movidoAMano = true;
                       _porFijar?.cancel();
                       _porFijar = Timer(const Duration(milliseconds: 200), () {
-                        if (mounted && _paso == 1) _fijar();
+                        if (mounted && _paso == _pasoDeSitio) _fijar();
                       });
                     }
                   },
@@ -1125,10 +1143,120 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     );
   }
 
-  // ---- Paso 2: Historia ----
+  // ---- Paso 2: Cosa ----
+
+  Widget _pasoCosa(BuildContext context) {
+    final c = VdlColors.of(context);
+    final letra = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const TituloPantalla('¿Qué cosa la recuerda?'),
+        const Entradilla('Así se verá tu historia en el mapa.'),
+        if (_intentoCosa && _b.cosa == null) ...[const SizedBox(height: 8), const MensajeError('Elige una cosa.')],
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, medidas) {
+            // Con la letra grande caben menos por fila.
+            final minimo = MediaQuery.textScalerOf(context).scale(76) + 8;
+            final columnas = (medidas.maxWidth / minimo).floor().clamp(2, 6);
+            final ancho = (medidas.maxWidth - 8 * (columnas - 1)) / columnas;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final cosa in Cosa.todas)
+                  SizedBox(
+                    width: ancho,
+                    child: PlacaPulsable(
+                      onPressed: () => _cambiar(() => _b.cosa = cosa.clave),
+                      seleccionado: _b.cosa == cosa.clave,
+                      hunde: false,
+                      radio: 16,
+                      color: _b.cosa == cosa.clave ? c.acentoVelo : c.superficie,
+                      borde: _b.cosa == cosa.clave ? c.acento : c.filete,
+                      anchoBorde: 2.5,
+                      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          DibujoCosa(cosa.clave, lado: 48),
+                          const SizedBox(height: 6),
+                          Text(
+                            cosa.nombre,
+                            textAlign: TextAlign.center,
+                            style: letra.bodySmall!.copyWith(height: 1.2, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  // ---- Paso 3: Cuándo ----
+
+  Widget _pasoCuando(BuildContext context) {
+    final c = VdlColors.of(context);
+    final letra = Theme.of(context).textTheme;
+    final escrito = _epoca.text.trim();
+    final elegida = escrito.isEmpty ? sinFecha : epocaDe(decadaDeEpoca(escrito));
+    Widget boton(String etiqueta, bool marcada, String valor) => PlacaPulsable(
+      onPressed: () => _cambiar(() => _epoca.text = valor),
+      seleccionado: marcada,
+      hunde: false,
+      radio: 16,
+      color: marcada ? c.tinta : c.superficie,
+      borde: marcada ? c.tinta : c.filete,
+      minimo: const Size(48, 52),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Text(
+        etiqueta,
+        textAlign: TextAlign.center,
+        style: letra.labelLarge!.copyWith(fontSize: 17, height: 1.2, color: marcada ? c.superficie : c.tinta),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const TituloPantalla('¿Cuándo pasó?'),
+        const Entradilla('Más o menos vale.'),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, medidas) => Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final e in epocas.skip(1))
+                SizedBox(width: (medidas.maxWidth - 8) / 2, child: boton(nombreEpoca(e), elegida == e, nombreEpoca(e))),
+              SizedBox(width: (medidas.maxWidth - 8) / 2, child: boton('No me acuerdo', escrito.isEmpty, '')),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        CampoTexto(
+          etiqueta: 'O escribe el año',
+          opcional: true,
+          ayuda: 'Por ejemplo: «1932» o «Década de 1920».',
+          controller: _epoca,
+          maximo: 40,
+          error: escrito.isNotEmpty && escrito.length > 3 && decadaDeEpoca(escrito) == null
+              ? 'No entendemos esa fecha. Prueba con el año, como «1932».'
+              : null,
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+    );
+  }
+
+  // ---- Paso 4: Historia ----
 
   Widget _pasoHistoria(BuildContext context) {
-    final letra = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1184,42 +1312,12 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 18),
-        // El grupo de abajo ya lo dice al lector; aquí solo se ve.
-        ExcludeSemantics(
-          child: Text(
-            '¿Qué tipo de historia es?',
-            style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Semantics(
-          container: true,
-          label: '¿Qué tipo de historia es?',
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final tipo in storyCategories)
-                ChipTipo(categoria: tipo, elegido: _b.tipo == tipo, onPressed: () => _cambiar(() => _b.tipo = tipo)),
-            ],
-          ),
-        ),
-        if (_intentoHistoria && _b.tipo == null) ...[const SizedBox(height: 8), const MensajeError('Elige un tipo.')],
-        const SizedBox(height: 18),
-        CampoTexto(
-          etiqueta: '¿Cuándo pasó?',
-          opcional: true,
-          ayuda: 'Por ejemplo: «Años 50» o «Década de 1920».',
-          controller: _epoca,
-          maximo: 40,
-        ),
-        const SizedBox(height: 18),
         SelectorFotos(fotos: _fotos, onCambio: _ponerFotos),
       ],
     );
   }
 
-  // ---- Paso 3: Quién ----
+  // ---- Paso 5: Quién ----
 
   Widget _pasoQuien(BuildContext context) {
     final c = VdlColors.of(context);
@@ -1241,7 +1339,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
             children: [
               for (final p in _conocidas.take(6))
                 BotonPlaca(
-                  etiqueta: [p.nombre, ?p.parentesco].join(' · '),
+                  etiqueta: [p.nombre, ?p.parentesco].join('. '),
                   variante: VarianteBoton.secundario,
                   tamano: TamanoBoton.medio,
                   onPressed: () => _elegirPersona(p),
@@ -1283,7 +1381,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     );
   }
 
-  // ---- Paso 4: Permiso ----
+  // ---- Paso 6: Permiso ----
 
   Widget _pasoPermiso(BuildContext context) {
     final c = VdlColors.of(context);
@@ -1314,7 +1412,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
                     etiqueta: _motivoError!.contains('quien la cuenta') ? 'Corregir el nombre' : 'Corregir la historia',
                     variante: VarianteBoton.secundario,
                     tamano: TamanoBoton.medio,
-                    onPressed: () => _irA(_motivoError!.contains('quien la cuenta') ? 3 : 2),
+                    onPressed: () => _irA(_motivoError!.contains('quien la cuenta') ? _pasoDeQuien : _pasoDeHistoria),
                   ),
           ),
         ],
@@ -1369,7 +1467,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           header: true,
           child: Text(
             '¿Cómo se puede usar?',
-            style: letra.bodyMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w800),
+            style: letra.bodyMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w700),
           ),
         ),
         const SizedBox(height: 10),
@@ -1446,7 +1544,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   }
 }
 
-/// Barra de pasos con sus nombres: «Paso 2 de 4: Historia».
+/// Barra de pasos: «Paso 2 de 6: Cosa».
 class BarraPasos extends StatelessWidget {
   const BarraPasos({super.key, required this.paso});
 
@@ -1455,45 +1553,26 @@ class BarraPasos extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final letra = Theme.of(context).textTheme;
+    final texto = 'Paso $paso de ${_nombresPaso.length}: ${_nombresPaso[paso - 1]}';
     return Semantics(
-      label: 'Paso $paso de 4: ${_nombresPaso[paso - 1]}',
+      label: texto,
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Paso $paso de 4', style: registro.copyWith(fontSize: 16, color: c.tinta)),
+          Text(texto, style: registro.copyWith(fontSize: 16, color: c.tinta)),
           const SizedBox(height: 6),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (var i = 1; i <= 4; i++) ...[
+              for (var i = 1; i <= _nombresPaso.length; i++) ...[
                 if (i > 1) const SizedBox(width: 6),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: i <= paso ? c.acento : c.filete,
-                          borderRadius: BorderRadius.circular(1),
-                          border: i == paso ? Border.all(color: c.acentoHondo, width: 2) : null,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${i < paso ? '✓ ' : ''}${_nombresPaso[i - 1]}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: letra.bodySmall!.copyWith(
-                          fontSize: 15,
-                          height: 1.2,
-                          fontWeight: i == paso ? FontWeight.w800 : FontWeight.w600,
-                          color: i > paso ? c.piedra : c.tinta,
-                        ),
-                      ),
-                    ],
+                  child: Container(
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: i <= paso ? c.acento : c.filete,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
                 ),
               ],
@@ -1525,9 +1604,11 @@ class _Modos extends StatelessWidget {
       container: true,
       label: 'Cómo la cuentas',
       child: Container(
-        decoration: BoxDecoration(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
+        foregroundDecoration: BoxDecoration(
           border: Border.all(color: c.borde, width: 1.5),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -1559,7 +1640,7 @@ class _Modos extends StatelessWidget {
                                   textAlign: TextAlign.center,
                                   style: letra.bodySmall!.copyWith(
                                     height: 1.2,
-                                    fontWeight: modo == id ? FontWeight.w800 : FontWeight.w600,
+                                    fontWeight: modo == id ? FontWeight.w700 : FontWeight.w600,
                                     color: modo == id ? c.sobreAcento : c.tinta,
                                   ),
                                 ),
@@ -1608,7 +1689,7 @@ class _Adjunto extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(elegido.name, style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w800)),
+                  Text(elegido.name, style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700)),
                   Text(
                     'Listo para subir',
                     style: registro.copyWith(fontWeight: FontWeight.w400, color: c.piedra),
@@ -1633,7 +1714,7 @@ class _Adjunto extends StatelessWidget {
           children: [
             Icon(LucideIcons.paperclip, size: 30, color: c.tinta),
             const SizedBox(height: 6),
-            Text('Elegir un archivo de audio', style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w800)),
+            Text('Elegir un archivo de audio', style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700)),
             Text('MP3, M4A, WAV u OGG. Hasta 25 MB.', style: letra.bodySmall!.copyWith(color: c.piedra)),
           ],
         ),

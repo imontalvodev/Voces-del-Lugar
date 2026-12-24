@@ -196,7 +196,7 @@ class BotonPlaca extends StatelessWidget {
     final (fondo, texto, borde, sombra) = !activo
         ? (c.filete, c.piedra, c.filete, false)
         : switch (variante) {
-            VarianteBoton.principal => (c.acento, c.sobreAcento, c.acento, false),
+            VarianteBoton.principal => (c.tinta, c.superficie, c.tinta, false),
             VarianteBoton.secundario => (c.filete, c.tinta, c.filete, false),
             VarianteBoton.peligro => (c.peligro, c.sobrePeligro, c.peligro, false),
             VarianteBoton.peligroBorde => (c.superficie, c.peligro, c.peligro, false),
@@ -215,7 +215,7 @@ class BotonPlaca extends StatelessWidget {
     );
     return PlacaPulsable(
       onPressed: activo ? onPressed : null,
-      radio: 30,
+      radio: 16,
       color: fondo,
       borde: borde,
       sombra: sombra ? BoxShadow(color: c.sombraBoton, offset: const Offset(0, 2), blurRadius: 8) : null,
@@ -226,7 +226,7 @@ class BotonPlaca extends StatelessWidget {
   }
 }
 
-/// Enlace discreto: texto añil subrayado, con zona de toque de 48.
+/// Enlace discreto: texto azul subrayado, con zona de toque de 48.
 class EnlaceDiscreto extends StatelessWidget {
   const EnlaceDiscreto({super.key, required this.etiqueta, required this.onPressed, this.icono, this.color});
 

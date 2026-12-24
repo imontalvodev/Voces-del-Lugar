@@ -12,12 +12,13 @@ import 'package:voces/api.dart';
 import 'package:voces/links.dart';
 import 'package:voces/locate.dart';
 import 'package:voces/story_format.dart';
-import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/avisos.dart';
+import 'package:voces/ui/barra_anos.dart';
 import 'package:voces/ui/buscador.dart';
 import 'package:voces/ui/chinchetas.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/estados.dart';
 import 'package:voces/ui/ficha.dart';
 import 'package:voces/ui/fondo_mapa.dart';
@@ -36,28 +37,6 @@ const _panel = 416.0;
 
 /// El zoom a cuartos: las chinchetas solo se recalculan al cambiar de paso.
 double _paso(double zoom) => (zoom * 4).round() / 4;
-
-enum _Epoca {
-  antes40('Antes de 1940'),
-  cuarenta('Años 40 y 50'),
-  sesenta('Años 60 y 70'),
-  ochenta('Años 80 y 90'),
-  dosmil('Desde 2000'),
-  sinFecha('Sin fecha');
-
-  const _Epoca(this.nombre);
-
-  final String nombre;
-
-  static _Epoca de(int? year) => switch (year) {
-    null => sinFecha,
-    < 1940 => antes40,
-    < 1960 => cuarenta,
-    < 1980 => sesenta,
-    < 2000 => ochenta,
-    _ => dosmil,
-  };
-}
 
 class MapPage extends StatefulWidget {
   const MapPage({
@@ -99,8 +78,10 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
   VoidCallback? _flightStep;
   Timer? _debounce;
   List<StoryPin> _stories = [];
-  String? _categoria;
-  _Epoca? _epoca;
+
+  /// Una de [epocas] o [sinFecha]; sin época se ven todas.
+  int? _epoca;
+  Timer? _porEncuadrar;
   String? _lugarId;
 
   /// Sitios de un grupo que no se puede separar, mientras se ve su lista.
@@ -116,11 +97,15 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
   ({LatLng centro, double zoom})? _inicio;
   double? _zoomPaso;
 
-  (List<StoryPin>, String?, _Epoca?)? _claveLugares;
+  LatLng? _centro;
+  (List<StoryPin>, int?)? _claveLugares;
   List<StoryPin> _filtradas = [];
   List<Lugar> _lugaresFiltrados = [];
-  (List<StoryPin>, String?, _Epoca?, String?, TextScaler, double)? _claveMarcas;
+  (List<StoryPin>, int?, String?, TextScaler, double)? _claveMarcas;
   List<Marker> _marcas = [];
+
+  /// Las de otras épocas: se ven en gris, para que el mapa no se vacíe.
+  List<Marker> _apagadas = [];
 
   /// Cuenta los movimientos de quien mira: si se mueve mientras se espera la
   /// posición, no se le arrastra.
@@ -158,6 +143,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     WidgetsBinding.instance.removeObserver(this);
     widget.api.changes.removeListener(reload);
     _debounce?.cancel();
+    _porEncuadrar?.cancel();
     _flight.dispose();
     _hojaAbierta.dispose();
     super.dispose();
@@ -199,8 +185,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     _reloadTicket++;
     _pidieronLugar = true;
     setState(() {
-      // Un filtro puesto podría esconder justo el sitio que se pide.
-      _categoria = null;
+      // La época elegida podría esconder justo el sitio que se pide.
       _epoca = null;
       _lugarId = lugarId;
       _punto = punto;
@@ -220,18 +205,27 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
 
   bool _aproximado(Lugar? lugar) => lugar?.historias.any((h) => h.approximate) ?? false;
 
-  bool _delTipo(StoryPin s) => _categoria == null || s.category == _categoria;
-
-  bool _pasa(StoryPin s) => _delTipo(s) && (_epoca == null || _Epoca.de(s.decade) == _epoca);
+  bool _pasa(StoryPin s) => _epoca == null || epocaDe(s.decade) == _epoca;
 
   List<Lugar> get _lugares {
-    final clave = (_stories, _categoria, _epoca);
+    final clave = (_stories, _epoca);
     if (clave != _claveLugares) {
       _claveLugares = clave;
-      _filtradas = _categoria == null && _epoca == null ? _stories : _stories.where(_pasa).toList();
+      _filtradas = _epoca == null ? _stories : _stories.where(_pasa).toList();
       _lugaresFiltrados = lugaresDe(_filtradas);
     }
     return _lugaresFiltrados;
+  }
+
+  /// La historia que se destaca bajo la barra: la más cercana al centro de lo
+  /// que se ve al llegar las historias, no al mover el mapa.
+  StoryPin? get _masCercana {
+    final centro = _centro;
+    if (centro == null) return _filtradas.firstOrNull;
+    double lejos(StoryPin s) =>
+        math.pow(s.point.latitude - centro.latitude, 2) +
+        math.pow((s.point.longitude - centro.longitude) * math.cos(centro.latitudeInRad), 2).toDouble();
+    return _filtradas.isEmpty ? null : _filtradas.reduce((a, b) => lejos(b) < lejos(a) ? b : a);
   }
 
   Lugar? get _lugar {
@@ -269,6 +263,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
       final faltaba = _lugar == null;
       setState(() {
         _stories = stories;
+        _centro = _centroVisible(camara);
         _sinConexion = false;
         final id = _lugarId;
         if (id == null) return;
@@ -410,6 +405,14 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     });
   }
 
+  /// El centro de la parte del mapa que no tapa la hoja ni el panel.
+  LatLng _centroVisible(MapCamera camara) {
+    final tapado = tamano(context) == Vdl.amplio
+        ? const Offset(_panel / 2, 0)
+        : Offset(0, -(_hojaKey.currentContext?.size?.height ?? 0) / 2);
+    return camara.screenOffsetToLatLng(camara.nonRotatedSize.center(tapado));
+  }
+
   void _elegirLugar(Lugar lugar) {
     _moves++;
     setState(() {
@@ -429,7 +432,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     const crs = Epsg3857();
     final puntos = [for (final l in grupo.lugares) l.punto];
     final pixeles = [for (final p in puntos) crs.latLngToOffset(p, _zoomMaximo)];
-    final separable = pixeles.any((a) => pixeles.any((b) => (a - b).distance > 46));
+    final separable = pixeles.any((a) => pixeles.any((b) => (a - b).distance > cercania));
     setState(() {
       _lugarId = null;
       _pin = null;
@@ -448,34 +451,40 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     _flyTo(encaje.center, math.max(encaje.zoom, _map.camera.zoom));
   }
 
-  void _filtrar(String categoria) => setState(() {
-    _categoria = _categoria == categoria ? null : categoria;
-    _lugarId = null;
-    if (_grupo != null) _lista = false;
-    _grupo = null;
-  });
-
-  Future<void> _elegirEpoca() async {
-    final c = VdlColors.of(context);
-    final deTipo = _stories.where(_delTipo);
-    final cuantas = {for (final e in _Epoca.values) e: deTipo.where((s) => _Epoca.de(s.decade) == e).length};
-    final respuesta = await showModalBottomSheet<({_Epoca? epoca})>(
-      context: context,
-      barrierColor: c.scrim,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      isScrollControlled: true,
-      useSafeArea: true,
-      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context) ? AnimationStyle.noAnimation : null,
-      builder: (context) => _HojaEpoca(elegida: _epoca, cuantas: cuantas, total: deTipo.length),
-    );
-    if (!mounted || respuesta == null || respuesta.epoca == _epoca) return;
+  void _elegirEpoca(int? epoca) {
+    if (epoca == _epoca) return;
+    _moves++;
     setState(() {
-      _epoca = respuesta.epoca;
+      _epoca = epoca;
       _lugarId = null;
+      _pin = null;
       if (_grupo != null) _lista = false;
       _grupo = null;
     });
+    // Al arrastrar se pasa por varias: el mapa se mueve al parar.
+    _porEncuadrar?.cancel();
+    _porEncuadrar = Timer(const Duration(milliseconds: 350), _encuadrar);
+  }
+
+  /// Si alguna de la época elegida queda tapada, aleja el mapa hasta verlas
+  /// todas. Nunca lo acerca: dejaría fuera las de otras épocas.
+  void _encuadrar() {
+    final puntos = [for (final l in _lugares) l.punto];
+    if (!mounted || !_ready || _epoca == null || _lugarId != null || puntos.isEmpty) return;
+    final ventana = MediaQuery.sizeOf(context);
+    final hoja = _hojaKey.currentContext?.size?.height ?? 0;
+    final margen = tamano(context) == Vdl.amplio
+        ? const EdgeInsets.fromLTRB(_panel + 60, 90, 90, 60)
+        : EdgeInsets.fromLTRB(60, MediaQuery.paddingOf(context).top + 150, 60, hoja + 110);
+    final libre = margen.deflateRect(Offset.zero & ventana);
+    if (libre.width < 60 || libre.height < 60) return;
+    if (puntos.every((p) => libre.contains(_map.camera.latLngToScreenOffset(p)))) return;
+    final encaje = CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(puntos),
+      padding: margen,
+      maxZoom: _map.camera.zoom,
+    ).fit(_map.camera);
+    _flyTo(encaje.center, encaje.zoom);
   }
 
   void _abrirLista() => setState(() {
@@ -630,7 +639,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buscador(),
-                if (!_teclado) ...[const SizedBox(height: 10), _filtros(context, enFila: true), ..._avisos(context)],
+                if (!_teclado) ...[..._avisos(context)],
               ],
             ),
           ),
@@ -657,18 +666,11 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
       conDesplazamiento = true;
     } else {
       conDesplazamiento = true;
-      contenido = PlacaPulsable(
-        onPressed: _abrirLista,
-        hunde: false,
-        minimo: const Size(48, 56),
-        alineacion: Alignment.centerLeft,
-        child: Row(
-          children: [
-            Expanded(child: Text(_titular(), style: Theme.of(context).textTheme.titleMedium)),
-            const SizedBox(width: 8),
-            Icon(LucideIcons.chevronUp, size: 22, color: c.acento),
-          ],
-        ),
+      final primera = _masCercana;
+      contenido = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [_anos(context, conLista: true), if (primera != null) _fila(primera, conSitio: true)],
       );
     }
     return GestureDetector(
@@ -694,7 +696,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
         decoration: BoxDecoration(
           color: c.superficie,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          boxShadow: [sombraPlaca(c, 3)],
+          boxShadow: [sombraPlaca(c)],
         ),
         child: SafeArea(
           top: false,
@@ -763,7 +765,7 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
           decoration: BoxDecoration(
             color: c.superficie,
             borderRadius: BorderRadius.circular(22),
-            boxShadow: [sombraPlaca(c, 3)],
+            boxShadow: [sombraPlaca(c)],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -779,15 +781,16 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
                             children: [
                               _buscador(),
                               const SizedBox(height: 12),
-                              _filtros(context, enFila: false),
                               ..._avisos(context),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 4),
                               if (lugar != null)
                                 _sitio(context, lugar, amplio: true)
                               else if (_pin != null)
                                 _SitioNuevo(onContar: _contarAqui, onCancelar: _cancelarPin)
+                              else if (_grupo != null)
+                                _cabeceraLista(context)
                               else
-                                _cabeceraLista(context, amplio: true),
+                                _anos(context, conLista: false),
                             ],
                           ),
                           if (enLista)
@@ -832,12 +835,10 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     }
     final n = _filtradas.length;
     if (n > 0 && _stories.length >= _limite) {
-      final todas = _categoria == null && _epoca == null;
-      return 'Más de ${todas ? '$_limite historias' : recuentoHistorias(n)} en esta zona';
+      return 'Más de ${_epoca == null ? '$_limite historias' : recuentoHistorias(n)} en esta zona';
     }
     if (n > 0) return '${recuentoHistorias(n)} en esta zona';
-    if (_epoca != null) return 'Aquí no hay ninguna con esos filtros';
-    return _categoria == null ? 'Aquí todavía no hay historias' : 'Aquí no hay ninguna de ese tipo';
+    return _epoca == null ? 'Aquí todavía no hay historias' : 'Aquí nadie ha contado nada de entonces';
   }
 
   Widget _fila(StoryPin h, {bool conSitio = false}) => Padding(
@@ -856,35 +857,86 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     ];
   }
 
-  Widget _cabeceraLista(BuildContext context, {required bool amplio}) => Row(
+  /// La barra de años con lo que se está viendo.
+  Widget _anos(BuildContext context, {required bool conLista}) {
+    final c = VdlColors.of(context);
+    final letra = Theme.of(context).textTheme;
+    final cuantas = <int, int>{};
+    for (final h in _stories) {
+      cuantas.update(epocaDe(h.decade), (n) => n + 1, ifAbsent: () => 1);
+    }
+    final epoca = _epoca;
+    if (_stories.isEmpty && epoca == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Semantics(header: true, child: Text(_titular(), style: letra.titleMedium)),
+      );
+    }
+    Widget boton(String etiqueta, int? valor) => PlacaPulsable(
+      onPressed: () => _elegirEpoca(valor),
+      seleccionado: epoca == valor,
+      color: epoca == valor ? c.tinta : c.ficha,
+      radio: 16,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Text(
+        etiqueta,
+        style: letra.labelLarge!.copyWith(fontSize: 17, height: 1.2, color: epoca == valor ? c.superficie : c.tinta),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            epoca == null ? 'Todos los años' : nombreEpoca(epoca),
+            style: letra.titleLarge!.copyWith(fontSize: 28, height: 1.1),
+          ),
+        ),
+        Semantics(
+          liveRegion: true,
+          child: Text(_titular(), style: registro.copyWith(color: c.piedra)),
+        ),
+        const SizedBox(height: 8),
+        BarraAnos(cuantas: cuantas, elegida: epoca, onElegir: _elegirEpoca),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            boton('Todos', null),
+            if (cuantas.containsKey(sinFecha) || epoca == sinFecha) boton('Sin fecha', sinFecha),
+            if (conLista && _lista)
+              EnlaceDiscreto(etiqueta: 'Cerrar la lista', onPressed: _cerrarLista)
+            else if (conLista && _filtradas.length > 1)
+              EnlaceDiscreto(etiqueta: 'Ver la lista', onPressed: _abrirLista),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _cabeceraLista(BuildContext context) => Row(
     children: [
       Expanded(
         child: Semantics(header: true, child: Text(_titular(), style: Theme.of(context).textTheme.titleMedium)),
       ),
-      if (!amplio || _grupo != null) ...[
-        const SizedBox(width: 8),
-        _Redondo(etiqueta: 'Cerrar la lista', icono: LucideIcons.chevronDown, onPressed: _cerrarLista),
-      ],
+      const SizedBox(width: 8),
+      _Redondo(etiqueta: 'Cerrar la lista', icono: LucideIcons.chevronDown, onPressed: _cerrarLista),
     ],
   );
 
   Widget _listado(BuildContext context) {
     final historias = _enLaLista;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _cabeceraLista(context, amplio: false),
-        const SizedBox(height: 4),
-        Flexible(
-          child: ListView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.only(bottom: 8, top: 4),
-            itemCount: historias.length,
-            itemBuilder: (_, i) => _fila(historias[i], conSitio: true),
-          ),
-        ),
-      ],
+    return ListView.builder(
+      shrinkWrap: true,
+      padding: const EdgeInsets.only(bottom: 8),
+      itemCount: historias.length + 1,
+      itemBuilder: (_, i) => i == 0
+          ? (_grupo == null ? _anos(context, conLista: true) : _cabeceraLista(context))
+          : _fila(historias[i - 1], conSitio: true),
     );
   }
 
@@ -939,12 +991,8 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     );
   }
 
-  Widget _contar({bool expandir = false}) => BotonPlaca(
-    etiqueta: 'Contar algo de aquí',
-    icono: LucideIcons.plus,
-    expandir: expandir,
-    onPressed: _contarCentro,
-  );
+  Widget _contar({bool expandir = false}) =>
+      BotonPlaca(etiqueta: 'Contar una', icono: LucideIcons.mic, expandir: expandir, onPressed: _contarCentro);
 
   Widget _irADondeEstoy() => _Redondo(
     etiqueta: 'Ir a donde estoy',
@@ -952,72 +1000,6 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     lado: 54,
     onPressed: _aqui,
   );
-
-  Widget _filtros(BuildContext context, {required bool enFila}) {
-    final c = VdlColors.of(context);
-    final brillo = Theme.of(context).brightness;
-    final letra = Theme.of(context).textTheme.labelLarge!;
-    Widget pildora(String categoria) {
-      final tipo = TipoVisual.de(categoria);
-      final elegida = _categoria == categoria;
-      return PlacaPulsable(
-        onPressed: () => _filtrar(categoria),
-        seleccionado: elegida,
-        color: elegida ? c.tinta : c.superficie,
-        sombra: sombraPlaca(c),
-        radio: 23,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(tipo.icono, size: 18, color: elegida ? c.superficie : tipo.texto(brillo)),
-            const SizedBox(width: 8),
-            Text(
-              categoryLabel(categoria),
-              style: letra.copyWith(fontSize: 16, height: 1.2, color: elegida ? c.superficie : c.tinta),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final conEpoca = _epoca != null;
-    final pildoraEpoca = PlacaPulsable(
-      onPressed: _elegirEpoca,
-      seleccionado: conEpoca,
-      color: conEpoca ? c.tinta : c.superficie,
-      sombra: sombraPlaca(c),
-      radio: 23,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(LucideIcons.calendar, size: 18, color: conEpoca ? c.superficie : c.tinta),
-          const SizedBox(width: 8),
-          Text(
-            _epoca?.nombre ?? 'Época',
-            style: letra.copyWith(fontSize: 16, height: 1.2, color: conEpoca ? c.superficie : c.tinta),
-          ),
-        ],
-      ),
-    );
-
-    final pildoras = [for (final categoria in storyCategories) pildora(categoria), pildoraEpoca];
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: 'Filtrar por tipo y época',
-      child: enFila
-          ? SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              child: Row(
-                children: [for (final p in pildoras) Padding(padding: const EdgeInsets.only(right: 8), child: p)],
-              ),
-            )
-          : Wrap(spacing: 8, runSpacing: 8, children: pildoras),
-    );
-  }
 
   List<Widget> _avisos(BuildContext context) {
     final ios = Theme.of(context).platform == TargetPlatform.iOS;
@@ -1081,19 +1063,18 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
   List<Marker> _marcadores(TextScaler escala) {
     final lugares = _lugares;
     final zoom = _zoomPaso ?? _paso(_inicio!.zoom);
-    final clave = (_stories, _categoria, _epoca, _lugarId, escala, zoom);
+    final clave = (_stories, _epoca, _lugarId, escala, zoom);
     if (clave == _claveMarcas) return _marcas;
     _claveMarcas = clave;
     final grupos = agrupar(lugares, zoom, aparte: _lugarId);
     final textos = rotulos(grupos, zoom, escala);
     Marker marca(Grupo g) {
       if (!g.solo) {
-        final lado = CirculoGrupo.lado(g.historias);
         return Marker(
           point: g.punto,
-          width: lado,
-          height: lado,
-          child: CirculoGrupo(grupo: g, onTap: () => _tocarGrupo(g)),
+          width: Monton.lado,
+          height: Monton.lado,
+          child: Monton(grupo: g, onTap: () => _tocarGrupo(g)),
         );
       }
       final l = g.lugares.first;
@@ -1114,6 +1095,19 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     }
 
     bool elegido(Grupo g) => g.solo && g.lugares.first.id == _lugarId;
+    final otras = _epoca == null ? const <StoryPin>[] : _stories.where((s) => !_pasa(s)).toList();
+    _apagadas = [
+      for (final g in agrupar(lugaresDe(otras), zoom))
+        Marker(
+          point: g.lugares.first.punto,
+          width: 30,
+          height: 30,
+          child: Opacity(
+            opacity: 0.6,
+            child: DibujoCosa(g.lugares.first.historias.first.symbol, lado: 30, borde: false, apagada: true),
+          ),
+        ),
+    ];
     return _marcas = [
       for (final g in grupos)
         if (!elegido(g)) marca(g),
@@ -1169,6 +1163,10 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
               builder: (context) =>
                   MapCamera.of(context).zoom >= 12 ? capaZonas(context, [_lugar!.punto]) : const SizedBox.shrink(),
             ),
+          if (_apagadas.isNotEmpty)
+            IgnorePointer(
+              child: ExcludeSemantics(child: MarkerLayer(markers: _apagadas)),
+            ),
           MarkerLayer(
             markers: [
               ...marcas,
@@ -1183,69 +1181,6 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _HojaEpoca extends StatelessWidget {
-  const _HojaEpoca({required this.elegida, required this.cuantas, required this.total});
-
-  final _Epoca? elegida;
-  final Map<_Epoca, int> cuantas;
-  final int total;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = VdlColors.of(context);
-    final letra = Theme.of(context).textTheme;
-    Widget opcion(_Epoca? epoca) {
-      final marcada = epoca == elegida;
-      final n = epoca == null ? total : cuantas[epoca]!;
-      return PlacaPulsable(
-        onPressed: () => Navigator.pop(context, (epoca: epoca)),
-        seleccionado: marcada,
-        color: marcada ? c.acentoVelo : null,
-        hunde: false,
-        alineacion: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Row(
-          children: [
-            Icon(marcada ? LucideIcons.circleDot : LucideIcons.circle, size: 22, color: c.acento),
-            const SizedBox(width: 12),
-            Expanded(child: Text(epoca?.nombre ?? 'Cualquiera', style: letra.bodyMedium!.copyWith(fontSize: 17))),
-            const SizedBox(width: 8),
-            Text(
-              '$n',
-              semanticsLabel: recuentoHistorias(n),
-              style: registro.copyWith(color: c.piedra),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.superficie,
-        border: Border(top: BorderSide(color: c.filete)),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(header: true, child: Text('Época', style: letra.titleLarge)),
-              const SizedBox(height: 8),
-              opcion(null),
-              for (final e in _Epoca.values) opcion(e),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1282,7 +1217,7 @@ class _SitioNuevo extends StatelessWidget {
   }
 }
 
-/// Botón redondo con icono, el que flota sobre el mapa o cierra la hoja.
+/// Botón con icono, el que flota sobre el mapa o cierra la hoja.
 class _Redondo extends StatelessWidget {
   const _Redondo({
     required this.etiqueta,
@@ -1313,7 +1248,7 @@ class _Redondo extends StatelessWidget {
         etiqueta: etiqueta,
         color: color ?? c.superficie,
         sombra: sombra ? sombraPlaca(c) : null,
-        radio: lado / 2,
+        radio: 16,
         minimo: Size(lado, lado),
         child: child ?? Icon(icono, size: 24, color: c.tinta),
       ),
@@ -1336,7 +1271,7 @@ class _Zoom extends StatelessWidget {
       child: PlacaPulsable(
         onPressed: () => onZoom(delta),
         etiqueta: etiqueta,
-        radio: 26,
+        radio: 16,
         minimo: const Size(52, 52),
         child: Icon(icono, size: 26, color: c.tinta),
       ),
@@ -1344,7 +1279,7 @@ class _Zoom extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: c.superficie,
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [sombraPlaca(c)],
       ),
       child: Column(

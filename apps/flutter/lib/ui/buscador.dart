@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/api.dart';
 import 'package:voces/story_format.dart';
-import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/placa.dart';
 
 /// Buscador de pueblos, barrios y calles: busca mientras se escribe (desde
@@ -185,7 +185,7 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
       child: Text(
         texto,
         style: Theme.of(context).textTheme.bodySmall!
-            .copyWith(fontWeight: FontWeight.w800, color: VdlColors.of(context).piedra),
+            .copyWith(fontWeight: FontWeight.w700, color: VdlColors.of(context).piedra),
       ),
     ),
   );
@@ -200,18 +200,13 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
       onPressed: () => _elegirHistoria(historia),
       child: Row(
         children: [
-          Icon(
-            TipoVisual.de(historia.category).icono,
-            size: 22,
-            color: TipoVisual.de(historia.category).texto(Theme.of(context).brightness),
-            semanticLabel: categoryLabel(historia.category),
-          ),
+          ExcludeSemantics(child: DibujoCosa(historia.symbol, lado: 40)),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(historia.title, style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800)),
+                Text(historia.title, style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700)),
                 Text(historia.placeName, style: apoyo),
                 Text(
                   [
@@ -239,14 +234,14 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
       padding: EdgeInsets.only(left: 18, right: hayTexto || widget.alFinal != null ? 6 : 12),
       decoration: BoxDecoration(
         color: c.superficie,
-        borderRadius: BorderRadius.circular(29),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [sombraPlaca(c)],
       ),
       // Por delante, para que el anillo no mueva lo de dentro al aparecer.
       // Siempre presente: quitarla rehace el campo y se pierde el foco.
       foregroundDecoration: BoxDecoration(
         border: Border.all(color: _foco.hasFocus ? c.acento : Colors.transparent, width: 2.5),
-        borderRadius: BorderRadius.circular(29),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
@@ -334,11 +329,11 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
               constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
               decoration: BoxDecoration(
                 color: c.superficie,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(16),
                 boxShadow: [sombraPlaca(c, 4)],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(16),
                 child: Semantics(
                   container: true,
                   label: conHistorias ? 'Resultados de la búsqueda' : 'Lugares encontrados',
@@ -375,7 +370,7 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
                                     children: [
                                       Text(
                                         lugar.name,
-                                        style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+                                        style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
                                       ),
                                       if (lugar.context.isNotEmpty || lugar.kindLabel.isNotEmpty)
                                         Text(

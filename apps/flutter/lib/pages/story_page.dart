@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:voces/api.dart';
@@ -14,29 +15,25 @@ import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/campos.dart';
-import 'package:voces/ui/chinchetas.dart';
 import 'package:voces/ui/denunciar.dart';
-import 'package:voces/ui/fondo_mapa.dart';
 import 'package:voces/ui/galeria.dart';
 import 'package:voces/ui/pagina.dart';
 import 'package:voces/ui/pedir_avisos.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/reproductor.dart';
 import 'package:voces/ui/sello.dart';
-import 'package:voces/ui/zona.dart';
-import 'package:voces/theme/tipos.dart';
 
 /// Una historia: el sitio en el mapa, quién la contaba, el reproductor, lo que
 /// cuenta, la licencia en lenguaje llano y el enlace. Quien la subió la corrige
 /// y quien modera la publica, la rechaza o la retira.
 class StoryPage extends StatefulWidget {
-  const StoryPage({super.key, required this.story, this.escuchar = false, this.conTeselas = true});
+  const StoryPage({super.key, required this.story, this.escuchar = false});
 
   final StoryPin story;
 
   /// Llega desde «Escuchar»: el audio empieza a sonar.
   final bool escuchar;
-  final bool conTeselas;
 
   @override
   State<StoryPage> createState() => _StoryPageState();
@@ -327,12 +324,7 @@ class _StoryPageState extends State<StoryPage> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(18),
-                              child: _Mapa(
-                                story: _story,
-                                conTeselas: widget.conTeselas,
-                                alto: 300,
-                                margenAtribucion: 0,
-                              ),
+                              child: _Mesa(story: _story, alto: 300),
                             ),
                             if (moderacion != null) ...[const SizedBox(height: 20), moderacion],
                           ],
@@ -349,7 +341,7 @@ class _StoryPageState extends State<StoryPage> {
     }
 
     final bordes = MediaQuery.paddingOf(context);
-    final altoMapa = 232 + bordes.top;
+    final altoMesa = 232 + bordes.top;
     return Scaffold(
       backgroundColor: c.superficie,
       body: Stack(
@@ -362,13 +354,13 @@ class _StoryPageState extends State<StoryPage> {
                 builder: (context, medidas) => SingleChildScrollView(
                   child: Stack(
                     children: [
-                      _Mapa(story: _story, conTeselas: widget.conTeselas, alto: altoMapa, margenAtribucion: 22),
+                      _Mesa(story: _story, alto: altoMesa, tapado: 22),
                       Padding(
-                        padding: EdgeInsets.only(top: altoMapa - 22),
+                        padding: EdgeInsets.only(top: altoMesa - 22),
                         child: Container(
                           width: double.infinity,
                           constraints: BoxConstraints(
-                            minHeight: (medidas.maxHeight - altoMapa + 22).clamp(0, double.infinity).toDouble(),
+                            minHeight: (medidas.maxHeight - altoMesa + 22).clamp(0, double.infinity).toDouble(),
                           ),
                           padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + bordes.bottom),
                           decoration: BoxDecoration(
@@ -440,68 +432,59 @@ class _BotonRedondo extends StatelessWidget {
   }
 }
 
-/// El mapa quieto de dónde pasó; tocarlo lleva al mapa grande.
-class _Mapa extends StatelessWidget {
-  const _Mapa({required this.story, required this.conTeselas, required this.alto, required this.margenAtribucion});
+/// La cosa de la historia sobre una mesa, con su época en grande.
+class _Mesa extends StatelessWidget {
+  const _Mesa({required this.story, required this.alto, this.tapado = 0});
 
   final StoryPin story;
-  final bool conTeselas;
   final double alto;
 
   /// Lo que la hoja tapa por abajo.
-  final double margenAtribucion;
+  final double tapado;
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final medida = Chincheta.medida(elegida: true);
-    final lugar = Lugar(id: story.placeId, nombre: story.placeName, punto: story.point, historias: [story]);
-    return SizedBox(
-      height: alto,
-      width: double.infinity,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: ExcludeSemantics(
-              child: IgnorePointer(
-                child: FlutterMap(
-                  options: MapOptions(
-                    initialCenter: story.point,
-                    initialZoom: story.approximate ? 13 : 17,
-                    backgroundColor: c.fondo,
-                    interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
-                  ),
-                  children: [
-                    if (conTeselas) const FondoMapa(),
-                    if (story.approximate) capaZonas(context, [story.point]),
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: story.point,
-                          width: medida.width,
-                          height: medida.height,
-                          alignment: Alignment.topCenter,
-                          child: Chincheta(lugar: lugar, elegida: true, onTap: null),
-                        ),
+    final epoca = decadeLabel(story.decade);
+    final corte = epoca?.lastIndexOf(' ') ?? 0;
+    final lado = math.min(148.0, alto * 0.6);
+    // La época ya se lee en los datos de la historia: aquí solo se ve.
+    return ExcludeSemantics(
+      child: Container(
+        height: alto,
+        width: double.infinity,
+        padding: EdgeInsets.fromLTRB(20, 0, 20, tapado + 16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [c.pared, c.pared, c.mesa, c.mesa],
+            stops: const [0, 0.68, 0.68, 1],
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (epoca != null)
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: '${epoca.substring(0, corte)}\n', style: const TextStyle(fontSize: 24)),
+                        TextSpan(text: epoca.substring(corte + 1), style: const TextStyle(fontSize: 84)),
                       ],
                     ),
-                  ],
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(fontFamily: 'Gabarito', height: 0.95, fontWeight: FontWeight.w700, color: c.tinta),
+                  ),
                 ),
               ),
-            ),
-          ),
-          Positioned.fill(
-            child: Semantics(
-              button: true,
-              label: 'Ver en el mapa',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => irA(Seccion.mapa, lugarId: story.placeId, punto: story.point),
-              ),
-            ),
-          ),
-          Positioned(right: 0, bottom: margenAtribucion, child: const AtribucionMapa()),
-        ],
+            DibujoCosa(story.symbol, lado: lado, borde: true),
+          ],
+        ),
       ),
     );
   }
@@ -579,11 +562,11 @@ class _Ficha extends StatelessWidget {
           header: true,
           child: Text(
             story.title,
-            style: letra.titleLarge!.copyWith(fontSize: 31, height: 1.15, fontWeight: FontWeight.w800),
+            style: letra.titleLarge!.copyWith(fontSize: 31, height: 1.15, fontWeight: FontWeight.w700),
           ),
         ),
         const SizedBox(height: 8),
-        Text([story.placeName, if (decadeLabel(story.decade) case final epoca?) epoca].join(' · '), style: secundario),
+        Text([story.placeName, if (decadeLabel(story.decade) case final epoca?) epoca].join('. '), style: secundario),
         if (story.approximate) Text('Zona aproximada', style: secundario),
         Text(
           '${story.narratorDeceased ? 'Lo contaba' : 'Lo cuenta'} '
@@ -599,11 +582,6 @@ class _Ficha extends StatelessWidget {
               onPressed: () => abrirPersona(context, persona),
             ),
           ),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: EtiquetaTipo(story.category, color: TipoVisual.de(story.category).texto(Theme.of(context).brightness)),
-        ),
         if (story.hasAudio) ...[
           const SizedBox(height: 18),
           Reproductor(url: story.mediaUrls.first, titulo: story.title, narrador: narrador, empezar: escuchar),
@@ -619,7 +597,7 @@ class _Ficha extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 6),
               child: Semantics(
                 header: true,
-                child: Text('Lo que cuenta', style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w800)),
+                child: Text('Lo que cuenta', style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700)),
               ),
             ),
           SelectionArea(
@@ -643,7 +621,7 @@ class _Ficha extends StatelessWidget {
               TextSpan(text: ' · ${licencia.nombre}'),
             ],
           ),
-          style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+          style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
         Text(licencia.detalle, style: letra.bodySmall!.copyWith(color: c.piedra)),
@@ -772,7 +750,7 @@ class _Moderacion extends StatelessWidget {
           children: [
             Text(
               'Herramientas de moderación',
-              style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+              style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
             Text('Solo lo ves porque moderas el archivo.', style: letra.bodySmall!.copyWith(color: c.piedra)),

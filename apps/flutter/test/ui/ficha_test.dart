@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/api.dart';
 import 'package:voces/story_format.dart';
-import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/ficha.dart';
 import 'package:voces/ui/sello.dart';
 
@@ -14,7 +14,7 @@ FichaHistoria _ficha({String? audio = '4:12', EstadoSello? sello, bool compacta 
   return FichaHistoria(
     titulo: 'La noche que se heló la fuente',
     lugar: 'Plaza Mayor',
-    categoria: 'anecdota',
+    cosa: 'pan',
     epoca: 'Años 50',
     contadaPor: 'Carmen Ruiz, abuela',
     duracionAudio: audio,
@@ -47,19 +47,15 @@ void main() {
     });
   });
 
-  testWidgets('título, lugar, tipo, época, quién la cuenta y audio, sin número', (tester) async {
+  testWidgets('título, lugar, cosa, época, quién la cuenta y audio, sin número', (tester) async {
     await montar(tester, SizedBox(width: 760, child: _ficha()));
     expect(find.textContaining('Nº'), findsNothing);
     expect(find.text('La noche que se heló la fuente'), findsOneWidget);
     expect(find.text('Plaza Mayor'), findsOneWidget);
-    final tipo = tester.widget<Icon>(find.byIcon(TipoVisual.de('anecdota').icono));
-    expect(tipo.color, TipoVisual.de('anecdota').texto(Brightness.light));
-    expect(find.text('Años 50 · Carmen Ruiz, abuela'), findsOneWidget);
+    expect(tester.widget<DibujoCosa>(find.byType(DibujoCosa)).clave, 'pan');
+    expect(find.text('Años 50. Carmen Ruiz, abuela'), findsOneWidget);
     expect(find.byIcon(LucideIcons.play), findsOneWidget);
     expect(find.text('4:12'), findsOneWidget);
-    final play = find.byKey(const Key('ficha-play'));
-    expect(tester.getSize(play), const Size(56, 56));
-    expect((tester.widget<Container>(play).decoration as BoxDecoration).color, claro.filete);
   });
 
   testWidgets('la ficha de una historia de la API, con audio sin duración conocida', (tester) async {
@@ -82,7 +78,7 @@ void main() {
     });
     await montar(tester, SizedBox(width: 760, child: FichaHistoria.de(h, onTap: () {})));
     expect(find.textContaining('Nº'), findsNothing);
-    expect(find.text('Años 20 · Julián Ortega, bisabuelo (fallecido)'), findsOneWidget);
+    expect(find.text('Años 20. Julián Ortega, bisabuelo (fallecido)'), findsOneWidget);
     expect(find.byIcon(LucideIcons.play), findsOneWidget);
     expect(find.text('Texto'), findsNothing);
     final nodo = tester.getSemantics(find.text('La procesión que cambió de calle'));
@@ -96,12 +92,12 @@ void main() {
     expect(find.byIcon(LucideIcons.play), findsNothing);
   });
 
-  testWidgets('en caja: superficie, radio 18, sombra suave y sin borde', (tester) async {
+  testWidgets('en caja: superficie, radio 16, sombra seca y sin borde', (tester) async {
     await montar(tester, SizedBox(width: 760, child: _ficha()));
     final d = decoracion(tester, find.byType(FichaHistoria));
     expect(d.color, claro.superficie);
     expect(d.border, isNull);
-    expect(d.borderRadius, BorderRadius.circular(18));
+    expect(d.borderRadius, BorderRadius.circular(16));
     expect(d.boxShadow, [sombraPlaca(claro)]);
   });
 
@@ -120,12 +116,12 @@ void main() {
     final semantica = tester.ensureSemantics();
     var abierta = 0;
     await montar(tester, SizedBox(width: 760, child: _ficha(compacta: true, onTap: () => abierta++)));
-    await tester.tap(find.text('Años 50 · Carmen Ruiz, abuela'));
+    await tester.tap(find.text('Años 50. Carmen Ruiz, abuela'));
     expect(abierta, 1);
     final nodo = tester.getSemantics(find.text('La noche que se heló la fuente'));
     expect(
       nodo.label,
-      'La noche que se heló la fuente. Plaza Mayor. Anécdota, Años 50. '
+      'La noche que se heló la fuente. Plaza Mayor. Años 50. '
       'Contada por Carmen Ruiz, abuela. Audio, 4:12',
     );
     expect(nodo.flagsCollection.isButton, isTrue);

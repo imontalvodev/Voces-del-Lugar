@@ -9,6 +9,7 @@ import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/estados.dart';
 import 'package:voces/ui/pagina.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/reproductor.dart';
 import 'package:voces/ui/sello.dart';
@@ -307,7 +308,6 @@ class _ColaRevision extends StatelessWidget {
                       Text(
                         [
                           h.placeName,
-                          categoryLabel(h.category),
                           h.hasAudio ? ['Audio', ?duracionCorta(h.segundosAudio)].join(' ') : 'Texto',
                         ].join(' · '),
                         style: letra.bodySmall!.copyWith(color: c.piedra),
@@ -385,7 +385,7 @@ class _Revision extends StatelessWidget {
           ),
         ),
       ('Lugar', Text(h.placeName)),
-      ('Tipo', EtiquetaTipo(h.category, color: c.tinta)),
+      ('Se ve como', Text(Cosa.de(h.symbol).nombre)),
       ('Época', Text(decadeLabel(h.decade) ?? 'Sin indicar')),
       ('Contada por', Text(contadaPor(h.narratorName, h.narratorRelation, deceased: h.narratorDeceased))),
       ('Subida por', Text(h.authorName?.trim().isNotEmpty == true ? h.authorName! : '—')),

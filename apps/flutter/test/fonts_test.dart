@@ -18,11 +18,11 @@ void main() {
     };
   }
 
-  test('Atkinson Hyperlegible Next va dentro de la app en 400, 700 y 800', () async {
-    final atkinson = (await families())['AtkinsonHyperlegibleNext'];
-    expect(atkinson, isNotNull);
-    expect(atkinson!.map((f) => f.$2), containsAll([400, 700, 800]));
-    for (final (asset, _) in atkinson) {
+  test('Gabarito va dentro de la app en 400 y 700', () async {
+    final gabarito = (await families())['Gabarito'];
+    expect(gabarito, isNotNull);
+    expect(gabarito!.map((f) => f.$2), containsAll([400, 700]));
+    for (final (asset, _) in gabarito) {
       expect(asset, startsWith('assets/fonts/'));
       expect(asset, endsWith('.ttf'));
     }
@@ -30,7 +30,12 @@ void main() {
 
   test('no quedan las letras del diseño anterior', () async {
     final names = (await families()).keys;
-    expect(names.where((n) => n.contains('Bricolage') || n.contains('Instrument') || n.contains('Courier')), isEmpty);
+    expect(
+      names.where(
+        (n) => n.contains('Atkinson') || n.contains('Bricolage') || n.contains('Instrument') || n.contains('Courier'),
+      ),
+      isEmpty,
+    );
   });
 
   test('ninguna letra se pide por red', () {

@@ -1,13 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart' show Epsg3857;
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/api.dart';
-import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
-import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/cosas.dart';
 
 /// Un lugar del mapa con sus historias, en el orden en que llegaron.
 class Lugar {
@@ -55,17 +52,16 @@ class Grupo {
   }
 }
 
-const _cercania = 46.0;
-const _anchoPin = 38.0;
-const _altoPin = 48.0;
-const _anchoRotulo = 130.0;
-const _huecoRotulo = 11.0;
+/// A esta distancia en píxeles, o menos, dos sitios se pintan como uno.
+const cercania = 56.0;
+const _anchoRotulo = 132.0;
+const _huecoRotulo = 1.0;
 const _zoomRotulos = 14.0;
 
 const _estiloRotulo = TextStyle(
-  fontFamily: 'AtkinsonHyperlegibleNext',
-  fontSize: 15,
-  height: 1.2,
+  fontFamily: 'Gabarito',
+  fontSize: 16,
+  height: 1.1,
   fontWeight: FontWeight.w700,
   letterSpacing: 0,
   wordSpacing: 0,
@@ -78,7 +74,7 @@ int _porPeso(Lugar a, Lugar b) {
   return n != 0 ? n : a.id.compareTo(b.id);
 }
 
-/// Junta cada sitio con el primer grupo cuya cabeza esté a 46 px o menos. El
+/// Junta cada sitio con el primer grupo cuya cabeza esté a [cercania] o menos. El
 /// sitio [aparte] se queda siempre solo.
 List<Grupo> agrupar(List<Lugar> lugares, double zoom, {String? aparte}) {
   final grupos = <Grupo>[];
@@ -92,13 +88,13 @@ List<Grupo> agrupar(List<Lugar> lugares, double zoom, {String? aparte}) {
       cabezas.add(p);
       continue;
     }
-    final x = (p.dx / _cercania).floor();
-    final y = (p.dy / _cercania).floor();
+    final x = (p.dx / cercania).floor();
+    final y = (p.dy / cercania).floor();
     int? destino;
     for (var i = x - 1; i <= x + 1; i++) {
       for (var j = y - 1; j <= y + 1; j++) {
         for (final g in rejilla[(i, j)] ?? const <int>[]) {
-          if ((destino == null || g < destino) && (cabezas[g] - p).distance <= _cercania) destino = g;
+          if ((destino == null || g < destino) && (cabezas[g] - p).distance <= cercania) destino = g;
         }
       }
     }
@@ -113,7 +109,7 @@ List<Grupo> agrupar(List<Lugar> lugares, double zoom, {String? aparte}) {
   return grupos;
 }
 
-/// Los títulos que caben junto a su chincheta sin pisar nada.
+/// Los títulos que caben debajo de su cosa sin pisar nada.
 Map<String, String> rotulos(List<Grupo> grupos, double zoom, TextScaler escala) {
   if (zoom < _zoomRotulos) return {};
   final ocupado = <Rect>[];
@@ -121,11 +117,11 @@ Map<String, String> rotulos(List<Grupo> grupos, double zoom, TextScaler escala) 
   for (final g in grupos) {
     final p = const Epsg3857().latLngToOffset(g.punto, zoom);
     if (g.solo) {
-      ocupado.add(Rect.fromLTWH(p.dx - _anchoPin / 2, p.dy - _altoPin, _anchoPin, _altoPin));
+      final caja = Chincheta.medida();
+      ocupado.add(Rect.fromLTWH(p.dx - caja.width / 2, p.dy - caja.height, caja.width, caja.height));
       solos.add((g.lugares.first, p));
     } else {
-      final lado = CirculoGrupo.lado(g.historias);
-      ocupado.add(Rect.fromCenter(center: p, width: lado, height: lado));
+      ocupado.add(Rect.fromCenter(center: p, width: Monton.lado, height: Monton.lado));
     }
   }
   solos.sort((a, b) => _porPeso(a.$1, b.$1));
@@ -139,12 +135,7 @@ Map<String, String> rotulos(List<Grupo> grupos, double zoom, TextScaler escala) 
       maxLines: 2,
       ellipsis: '…',
     )..layout(maxWidth: _anchoRotulo);
-    final caja = Rect.fromLTWH(
-      p.dx + _anchoPin / 2 + _huecoRotulo,
-      p.dy - _altoPin + _anchoPin / 2 - pintor.height / 2,
-      pintor.width,
-      pintor.height,
-    );
+    final caja = Rect.fromLTWH(p.dx - pintor.width / 2, p.dy + _huecoRotulo, pintor.width, pintor.height);
     pintor.dispose();
     if (ocupado.any(caja.overlaps)) continue;
     ocupado.add(caja);
@@ -153,8 +144,8 @@ Map<String, String> rotulos(List<Grupo> grupos, double zoom, TextScaler escala) 
   return textos;
 }
 
-/// La gota que marca un sitio, con el color y el dibujo de su primera historia.
-/// La punta queda en el centro del borde inferior.
+/// Un sitio del mapa: la cosa de su primera historia. Se apoya en el centro del
+/// borde inferior.
 class Chincheta extends StatelessWidget {
   const Chincheta({super.key, required this.lugar, this.elegida = false, this.rotulo, required this.onTap});
 
@@ -163,18 +154,14 @@ class Chincheta extends StatelessWidget {
   final String? rotulo;
   final VoidCallback? onTap;
 
-  /// La normal se dibuja de 38 de ancho, pero ocupa 48 para poder tocarla.
-  static Size medida({bool elegida = false}) => elegida ? PinNuevo.medida : const Size(48, _altoPin);
+  static Size medida({bool elegida = false}) => Size.square(elegida ? 84 : 56);
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
-    final tipo = TipoVisual.de(lugar.historias.first.category);
     final caja = medida(elegida: elegida);
-    final ancho = elegida ? PinNuevo.medida.width : _anchoPin;
-    final arriba = caja.height - (elegida ? PinNuevo.medida.height : _altoPin);
-    final derecha = (caja.width + ancho) / 2;
     final n = lugar.historias.length;
+    final cosa = lugar.historias.first.symbol;
     return Semantics(
       button: true,
       selected: elegida,
@@ -189,65 +176,33 @@ class Chincheta extends StatelessWidget {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              Positioned(
-                left: (caja.width - ancho) / 2,
-                top: arriba,
-                width: ancho,
-                height: caja.height - arriba,
-                child: _Gota(relleno: tipo.relleno, borde: Colors.white, icono: tipo.icono, dibujo: Colors.white),
-              ),
-              if (n > 1)
-                Positioned(
-                  left: derecha - 12,
-                  top: arriba - 6,
-                  child: Container(
-                    constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    decoration: BoxDecoration(color: c.tinta, borderRadius: BorderRadius.circular(10)),
-                    child: Center(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Text(
-                        '$n',
-                        textScaler: TextScaler.noScaling,
-                        style: TextStyle(
-                          fontFamily: 'AtkinsonHyperlegibleNext',
-                          fontSize: 12,
-                          height: 1,
-                          fontWeight: FontWeight.w800,
-                          color: c.superficie,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              DibujoCosa(cosa, lado: caja.width, borde: true),
+              if (n > 1) Positioned(right: -8, top: -4, child: _Cuantas(n)),
               if (rotulo != null)
                 Positioned(
-                  left: derecha + _huecoRotulo,
-                  top: arriba + ancho / 2,
+                  left: (caja.width - _anchoRotulo) / 2,
+                  top: caja.height + _huecoRotulo,
                   width: _anchoRotulo,
-                  child: FractionalTranslation(
-                    translation: const Offset(0, -0.5),
-                    child: Text(
-                      rotulo!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: _estiloRotulo.copyWith(
-                        color: tipo.texto(Theme.of(context).brightness),
-                        shadows: [
-                          for (final d in const [
-                            Offset(-1.5, 0),
-                            Offset(1.5, 0),
-                            Offset(0, -1.5),
-                            Offset(0, 1.5),
-                            Offset(-1, -1),
-                            Offset(1, -1),
-                            Offset(-1, 1),
-                            Offset(1, 1),
-                          ])
-                            Shadow(color: c.superficie, offset: d, blurRadius: 1),
-                        ],
-                      ),
+                  child: Text(
+                    rotulo!,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: _estiloRotulo.copyWith(
+                      color: c.tinta,
+                      shadows: [
+                        for (final d in const [
+                          Offset(-1.5, 0),
+                          Offset(1.5, 0),
+                          Offset(0, -1.5),
+                          Offset(0, 1.5),
+                          Offset(-1, -1),
+                          Offset(1, -1),
+                          Offset(-1, 1),
+                          Offset(1, 1),
+                        ])
+                          Shadow(color: c.superficie, offset: d, blurRadius: 1),
+                      ],
                     ),
                   ),
                 ),
@@ -259,21 +214,55 @@ class Chincheta extends StatelessWidget {
   }
 }
 
-/// Varios sitios juntos: el número de historias; al tocarlo se acerca el mapa.
-class CirculoGrupo extends StatelessWidget {
-  const CirculoGrupo({super.key, required this.grupo, required this.onTap});
+/// Cuántas historias hay, en la esquina de la cosa.
+class _Cuantas extends StatelessWidget {
+  const _Cuantas(this.n);
 
-  final Grupo grupo;
-  final VoidCallback onTap;
-
-  /// De 48 (hasta 9 historias) a 76 (200 o más).
-  static double lado(int historias) => 48 + 28 * math.min(math.max(historias - 9, 0), 191) / 191;
+  final int n;
 
   @override
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
+    return Container(
+      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      decoration: BoxDecoration(color: c.tinta, borderRadius: BorderRadius.circular(13)),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          n > 999 ? '999+' : '$n',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            fontFamily: 'Gabarito',
+            fontSize: 15,
+            height: 1,
+            fontWeight: FontWeight.w700,
+            color: c.superficie,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Varios sitios juntos: dos cosas amontonadas y el número de historias; al
+/// tocarlas se acerca el mapa.
+class Monton extends StatelessWidget {
+  const Monton({super.key, required this.grupo, required this.onTap});
+
+  final Grupo grupo;
+  final VoidCallback onTap;
+
+  static const lado = 68.0;
+
+  @override
+  Widget build(BuildContext context) {
     final n = grupo.historias;
-    final diametro = lado(n);
+    final cosas = {
+      for (final l in grupo.lugares)
+        for (final h in l.historias) h.symbol,
+    };
     return Semantics(
       button: true,
       label: '${recuentoHistorias(n)} en ${grupo.lugares.length} sitios. Acercar',
@@ -282,30 +271,19 @@ class CirculoGrupo extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          width: diametro,
-          height: diametro,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: c.acento,
-            shape: BoxShape.circle,
-            border: Border.all(color: c.superficie, width: 3),
-            boxShadow: [sombraPlaca(c)],
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              n > 999 ? '999+' : '$n',
-              textScaler: TextScaler.noScaling,
-              style: TextStyle(
-                fontFamily: 'AtkinsonHyperlegibleNext',
-                fontSize: 17,
-                height: 1,
-                fontWeight: FontWeight.w800,
-                color: c.sobreAcento,
+        child: SizedBox.square(
+          dimension: lado,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                child: Transform.rotate(angle: -0.2, child: DibujoCosa(cosas.last, lado: 46, borde: true)),
               ),
-            ),
+              Positioned(right: 0, bottom: 0, child: DibujoCosa(cosas.first, lado: 50, borde: true)),
+              Positioned(right: -8, top: -4, child: _Cuantas(n)),
+            ],
           ),
         ),
       ),

@@ -164,12 +164,12 @@ void main() {
     await _app(tester, inicial: Seccion.cuenta);
     irA(Seccion.mapa);
     await _asentar(tester);
-    await tester.tap(find.text('2 historias en esta zona'));
+    await tester.tap(find.text('Ver la lista'));
     await _asentar(tester);
     expect(find.byType(FichaHistoria), findsNWidgets(2));
     await tester.binding.handlePopRoute();
     await _asentar(tester);
-    expect(find.byType(FichaHistoria), findsNothing);
+    expect(find.byType(FichaHistoria), findsOneWidget);
   });
 
   testWidgets('sin permiso, /revisar es el mapa', (tester) async {

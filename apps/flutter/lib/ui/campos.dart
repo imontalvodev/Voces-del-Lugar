@@ -335,7 +335,7 @@ class OpcionLicencia extends StatelessWidget {
                               ),
                           ],
                         ),
-                        style: texto.bodyMedium!.copyWith(fontWeight: FontWeight.w800, height: 1.3),
+                        style: texto.bodyMedium!.copyWith(fontWeight: FontWeight.w700, height: 1.3),
                       ),
                       const SizedBox(height: 2),
                       Text(descripcion, style: texto.bodySmall!.copyWith(color: c.piedra)),

@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:voces/api.dart';
 import 'package:voces/avisos_push.dart';
 import 'package:voces/pages/story_page.dart';
-import 'package:voces/story_format.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/placa.dart';
@@ -74,7 +74,7 @@ Future<List<String>> _ficha(
       api: api,
       child: MaterialApp(
         theme: vdlTheme(VdlColors.claro, Brightness.light),
-        home: StoryPage(story: StoryPin.fromJson(actual), conTeselas: false),
+        home: StoryPage(story: StoryPin.fromJson(actual)),
       ),
     ),
   );
@@ -86,9 +86,9 @@ void main() {
   testWidgets('la ficha enseña el sitio, quién la contaba, lo que cuenta y la licencia en llano', (tester) async {
     await _ficha(tester);
     expect(find.text('La noche que se heló la fuente'), findsOneWidget);
-    expect(find.text('Plaza Mayor · Años 50'), findsOneWidget);
+    expect(find.text('Plaza Mayor. Años 50'), findsOneWidget);
     expect(find.text('Lo cuenta Carmen Ruiz, abuela. Lo guardó Lucía Ortega.'), findsOneWidget);
-    expect(find.text(categoryLabel('anecdota')), findsOneWidget);
+    expect(find.byType(DibujoCosa), findsOneWidget);
     expect(find.text('Por la mañana los críos patinaban en el pilón.'), findsOneWidget);
     expect(find.textContaining('Compartir igual', findRichText: true), findsOneWidget);
     expect(find.text('Ver en el mapa'), findsOneWidget);

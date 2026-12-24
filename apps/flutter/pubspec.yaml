@@ -57,6 +57,7 @@ dependencies:
   flutter_map_maplibre: ^0.2.0
   maplibre: ^0.5.0
   image_picker: ^1.2.4
+  path_parsing: ^1.1.0
 
 dev_dependencies:
   flutter_test:
@@ -77,14 +78,12 @@ flutter:
 
   # Letras empaquetadas: la app no pide nada por red para pintar texto.
   fonts:
-    - family: AtkinsonHyperlegibleNext
+    - family: Gabarito
       fonts:
-        - asset: assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf
+        - asset: assets/fonts/Gabarito-Regular.ttf
           weight: 400
-        - asset: assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf
+        - asset: assets/fonts/Gabarito-Bold.ttf
           weight: 700
-        - asset: assets/fonts/AtkinsonHyperlegibleNext-ExtraBold.ttf
-          weight: 800
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

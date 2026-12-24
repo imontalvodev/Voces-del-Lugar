@@ -327,7 +327,7 @@ class _TarjetaCuenta extends StatelessWidget {
                           TextSpan(text: porRevisar == 1 ? ' historia' : ' historias'),
                         ],
                       ),
-                      style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w800),
+                      style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 10),
                     BotonPlaca(
@@ -422,7 +422,7 @@ class _Ajustes extends StatelessWidget {
                                   style: letra.bodyMedium!.copyWith(
                                     fontSize: muestra,
                                     height: 1.1,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: preferencia.value == tamano ? c.sobreAcento : c.tinta,
                                   ),
                                 ),

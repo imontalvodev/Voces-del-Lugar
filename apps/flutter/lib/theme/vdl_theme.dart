@@ -4,21 +4,21 @@ import 'package:flutter/services.dart';
 import 'package:voces/theme/vdl_colors.dart';
 
 ThemeData vdlTheme(VdlColors c, Brightness b) {
-  const ui = 'AtkinsonHyperlegibleNext';
+  const ui = 'Gabarito';
   final text = TextTheme(
-    displaySmall: TextStyle(fontFamily: ui, fontSize: 44, height: 1.12, fontWeight: FontWeight.w800), // display
+    displaySmall: TextStyle(fontFamily: ui, fontSize: 44, height: 1.12, fontWeight: FontWeight.w700), // display
     headlineMedium: TextStyle(
       fontFamily: ui,
       fontSize: 34,
       height: 1.12,
-      fontWeight: FontWeight.w800,
+      fontWeight: FontWeight.w700,
     ), // titulo (28 en compacto)
-    titleLarge: TextStyle(fontFamily: ui, fontSize: 23, height: 1.2, fontWeight: FontWeight.w800), // seccion
-    titleMedium: TextStyle(fontFamily: ui, fontSize: 21, height: 1.2, fontWeight: FontWeight.w800), // tarjeta
+    titleLarge: TextStyle(fontFamily: ui, fontSize: 23, height: 1.2, fontWeight: FontWeight.w700), // seccion
+    titleMedium: TextStyle(fontFamily: ui, fontSize: 21, height: 1.2, fontWeight: FontWeight.w700), // tarjeta
     bodyLarge: TextStyle(fontFamily: ui, fontSize: 19, height: 1.65), // lectura
     bodyMedium: TextStyle(fontFamily: ui, fontSize: 18, height: 1.5), // cuerpo
     bodySmall: TextStyle(fontFamily: ui, fontSize: 16, height: 1.5), // apoyo (mínimo)
-    labelLarge: TextStyle(fontFamily: ui, fontSize: 18, fontWeight: FontWeight.w800), // botón grande
+    labelLarge: TextStyle(fontFamily: ui, fontSize: 18, fontWeight: FontWeight.w700), // botón grande
   ).apply(bodyColor: c.tinta, displayColor: c.tinta);
 
   final borde = BorderSide(color: c.borde, width: 1.5);
@@ -48,7 +48,7 @@ ThemeData vdlTheme(VdlColors c, Brightness b) {
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 56),
         padding: const EdgeInsets.symmetric(horizontal: 22),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         textStyle: text.labelLarge,
         backgroundColor: c.acento,
         disabledBackgroundColor: c.filete,
@@ -61,7 +61,7 @@ ThemeData vdlTheme(VdlColors c, Brightness b) {
         foregroundColor: c.acento,
         backgroundColor: c.superficie,
         side: BorderSide(color: c.acento, width: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         textStyle: text.labelLarge,
       ),
     ),
@@ -69,14 +69,14 @@ ThemeData vdlTheme(VdlColors c, Brightness b) {
       filled: true,
       fillColor: c.superficie,
       contentPadding: const EdgeInsets.all(14),
-      enabledBorder: OutlineInputBorder(borderSide: borde, borderRadius: BorderRadius.circular(14)),
+      enabledBorder: OutlineInputBorder(borderSide: borde, borderRadius: BorderRadius.circular(16)),
       focusedBorder: OutlineInputBorder(
         borderSide: BorderSide(color: c.acentoHondo, width: 3),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
       ),
       errorBorder: OutlineInputBorder(
         borderSide: BorderSide(color: c.peligro, width: 2),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
       ),
       errorStyle: TextStyle(color: c.peligro, fontWeight: FontWeight.w700, fontSize: 16),
       helperMaxLines: 3,
@@ -95,17 +95,11 @@ ThemeData vdlTheme(VdlColors c, Brightness b) {
   );
 }
 
-// Sombra suave de lo que flota sobre el mapa
-BoxShadow sombraPlaca(VdlColors c, [double d = 2]) =>
-    BoxShadow(color: c.sombraBoton, offset: Offset(0, d), blurRadius: d * 4);
+// Canto de lo que flota sobre el mapa: una sombra seca, sin difuminar
+BoxShadow sombraPlaca(VdlColors c, [double d = 3]) => BoxShadow(color: c.sombraBoton, offset: Offset(0, d));
 
 // Datos cortos: tiempos, estados, recuentos
-const registro = TextStyle(
-  fontFamily: 'AtkinsonHyperlegibleNext',
-  fontSize: 17,
-  height: 1.45,
-  fontWeight: FontWeight.w700,
-);
+const registro = TextStyle(fontFamily: 'Gabarito', fontSize: 17, height: 1.45, fontWeight: FontWeight.w700);
 
 /// Las barras del móvil, sin franjas: el mapa llega hasta arriba y la de abajo
 /// sigue el color de las hojas.

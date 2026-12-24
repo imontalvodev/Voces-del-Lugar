@@ -447,7 +447,7 @@ class GrabadorVista extends StatelessWidget {
                             rotulo,
                             style: letra.bodyMedium!.copyWith(
                               fontSize: 17,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: grabando ? c.acento : c.tinta,
                             ),
                           ),
@@ -490,7 +490,7 @@ class GrabadorVista extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: registro.copyWith(
                   fontSize: 56,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   fontFeatures: const [FontFeature.tabularFigures()],
                   height: 1.05,
                   letterSpacing: -1,
@@ -509,7 +509,7 @@ class GrabadorVista extends StatelessWidget {
               Text(
                 'Pulsa para grabar',
                 textAlign: TextAlign.center,
-                style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w800),
+                style: letra.bodyMedium!.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 2),
               Text(
@@ -609,7 +609,7 @@ class GrabadorVista extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'No podemos usar el micrófono',
-                    style: letra.bodyMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w800, color: c.peligro),
+                    style: letra.bodyMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w700, color: c.peligro),
                   ),
                 ),
               ],
@@ -632,7 +632,7 @@ class GrabadorVista extends StatelessWidget {
                   children: [
                     TextSpan(
                       text: ruta,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const TextSpan(text: '.'),
                   ],

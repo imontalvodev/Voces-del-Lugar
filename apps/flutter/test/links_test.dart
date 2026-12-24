@@ -17,7 +17,7 @@ StoryPin pin({String id = 'abc', String title = 'La fuente', int? decade}) => St
   narratorName: 'Carmen',
   license: 'CC-BY-SA-4.0',
   status: 'published',
-  category: 'anecdota',
+  symbol: 'pan',
   placeId: 'p1',
   placeName: 'Plaza',
   point: const LatLng(40.41, -3.70),

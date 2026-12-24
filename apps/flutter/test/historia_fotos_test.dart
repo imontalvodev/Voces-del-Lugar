@@ -67,7 +67,7 @@ Future<List<http.Request>> _ficha(
       api: api,
       child: MaterialApp(
         theme: vdlTheme(VdlColors.claro, Brightness.light),
-        home: StoryPage(story: StoryPin.fromJson(actual), conTeselas: false),
+        home: StoryPage(story: StoryPin.fromJson(actual)),
       ),
     ),
   );

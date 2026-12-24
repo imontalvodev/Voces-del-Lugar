@@ -19,7 +19,7 @@ Lugar lugar(String id, double lng, {int historias = 1, double lat = 0, String ti
         narratorName: null,
         license: 'CC BY',
         status: 'published',
-        category: 'leyenda',
+        symbol: 'pan',
         placeId: id,
         placeName: 'Sitio $id',
         point: LatLng(lat, lng),
@@ -86,7 +86,10 @@ void main() {
     final par = [lugar('a', 0, historias: 2, titulo: largo), lugar('b', 0.01)];
 
     test('solo los que no pisan nada', () {
-      expect(rotulos(agrupar(par, 14), 14, TextScaler.noScaling), {'b': 'Uno'});
+      expect(rotulos(agrupar(par, 14), 14, TextScaler.noScaling), {'a': largo, 'b': 'Uno'});
+      // El de abajo tapa el hueco del rótulo del primero.
+      final apilados = [lugar('a', 0, titulo: largo), lugar('b', 0.003, lat: par.first.punto.latitude - 0.005)];
+      expect(rotulos(agrupar(apilados, 14), 14, TextScaler.noScaling), {'b': 'Uno'});
     });
 
     test('ninguno de lejos', () {
@@ -125,26 +128,15 @@ void main() {
     semantica.dispose();
   });
 
-  testWidgets('el círculo de grupo dice historias y sitios', (tester) async {
+  testWidgets('el montón dice historias y sitios', (tester) async {
     final semantica = tester.ensureSemantics();
     var toques = 0;
-    await montar(
-      tester,
-      CirculoGrupo(grupo: Grupo([lugar('a', 0, historias: 2), lugar('b', 0)]), onTap: () => toques++),
-    );
+    await montar(tester, Monton(grupo: Grupo([lugar('a', 0, historias: 2), lugar('b', 0)]), onTap: () => toques++));
 
     expect(find.bySemanticsLabel('3 historias en 2 sitios. Acercar'), findsOneWidget);
-    await tester.tap(find.byType(CirculoGrupo));
+    await tester.tap(find.byType(Monton));
     expect(toques, 1);
     semantica.dispose();
-  });
-
-  test('el círculo crece con las historias', () {
-    expect(CirculoGrupo.lado(2), 48);
-    expect(CirculoGrupo.lado(9), 48);
-    expect(CirculoGrupo.lado(100), inExclusiveRange(48, 76));
-    expect(CirculoGrupo.lado(200), 76);
-    expect(CirculoGrupo.lado(5000), 76);
   });
 
   testWidgets('el sitio nuevo tiene etiqueta', (tester) async {
@@ -162,7 +154,7 @@ void main() {
       Column(
         children: [
           Chincheta(lugar: lugar('a', 0, historias: 120), rotulo: largo, onTap: () {}),
-          CirculoGrupo(grupo: Grupo([lugar('b', 0, historias: 1200), lugar('c', 0)]), onTap: () {}),
+          Monton(grupo: Grupo([lugar('b', 0, historias: 1200), lugar('c', 0)]), onTap: () {}),
           const PinNuevo(),
         ],
       ),

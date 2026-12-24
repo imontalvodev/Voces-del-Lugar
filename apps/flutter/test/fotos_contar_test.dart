@@ -68,7 +68,7 @@ void main() {
     await asentar(tester);
   }
 
-  Borrador borrador({int paso = 4, bool conFotos = true}) {
+  Borrador borrador({int paso = 6, bool conFotos = true}) {
     if (conFotos) {
       for (final id in _ids) {
         File(ruta(id)).writeAsBytesSync(_png);
@@ -82,7 +82,7 @@ void main() {
       titulo: 'La noche',
       texto: 'Se heló la fuente.',
       modo: 'escribir',
-      tipo: 'otro',
+      cosa: 'pan',
       permisoDe: 'narrator',
       permiso: true,
       fotos: [
@@ -190,8 +190,8 @@ void main() {
     await pulsar(tester, find.text('Guardar la historia'));
     await pulsar(tester, find.text('Corregir la historia'));
     await pulsar(tester, find.bySemanticsLabel('Quitar la foto 1'));
-    await pulsar(tester, find.text('Siguiente: quién la cuenta'));
-    await pulsar(tester, find.text('Siguiente: permiso'));
+    await pulsar(tester, find.text('Seguir'));
+    await pulsar(tester, find.text('Seguir'));
     await pulsar(tester, find.text('Guardar la historia'));
 
     expect(
@@ -219,14 +219,14 @@ void main() {
   testWidgets('elegir una persona conocida rellena nombre, parentesco y fallecido', (tester) async {
     await montar(
       tester,
-      borrador(paso: 3, conFotos: false),
+      borrador(paso: 5, conFotos: false),
       responder: (r) => r.url.path.endsWith('/people/known')
           ? _json([
               {'id': 'x', 'name': 'María', 'relation': 'Mi abuela', 'deceased': true, 'stories': 2},
             ])
           : null,
     );
-    await pulsar(tester, find.text('María · Mi abuela'));
+    await pulsar(tester, find.text('María. Mi abuela'));
 
     expect(find.widgetWithText(TextField, 'María'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Mi abuela'), findsOneWidget);
@@ -238,17 +238,17 @@ void main() {
   testWidgets('si falla la lista de personas no se enseña nada ni bloquea', (tester) async {
     await montar(
       tester,
-      borrador(paso: 3, conFotos: false),
+      borrador(paso: 5, conFotos: false),
       responder: (r) => r.url.path.endsWith('/people/known') ? _json({'detail': 'roto'}, 500) : null,
     );
 
     expect(find.text('Otra historia de'), findsNothing);
-    await pulsar(tester, find.text('Siguiente: permiso'));
+    await pulsar(tester, find.text('Seguir'));
     expect(find.text('Guardar la historia'), findsOneWidget);
   });
 
   testWidgets('el borrador conserva las fotos', (tester) async {
-    await montar(tester, borrador(paso: 2));
+    await montar(tester, borrador(paso: 4));
 
     expect(find.byType(Image), findsNWidgets(2));
     expect((await Borrador.cargar())!.fotos.map((f) => f.id), _ids);

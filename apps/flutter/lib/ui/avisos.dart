@@ -63,7 +63,7 @@ class Aviso extends StatelessWidget {
                 children: [
                   Text(
                     titulo,
-                    style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800, height: 1.35),
+                    style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700, height: 1.35),
                   ),
                   if (texto != null) ...[const SizedBox(height: 4), Text(texto!, style: letra.bodySmall)],
                   if (accion != null) ...[const SizedBox(height: 10), accion!],
@@ -152,7 +152,7 @@ class _Notificacion extends StatelessWidget {
               child: Text(
                 accion!,
                 style: letra.bodySmall!.copyWith(
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: c.fondo,
                   decoration: TextDecoration.underline,
                   decorationColor: c.fondo,

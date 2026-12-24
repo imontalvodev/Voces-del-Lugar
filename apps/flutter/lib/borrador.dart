@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:math';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
@@ -16,7 +16,7 @@ class Borrador {
     this.sitio = '',
     this.modo = 'grabar',
     this.titulo = '',
-    this.tipo,
+    this.cosa,
     this.epoca = '',
     this.texto = '',
     this.narrador = '',
@@ -36,7 +36,7 @@ class Borrador {
   final String id;
 
   static String _nuevoId() {
-    final azar = Random.secure();
+    final azar = math.Random.secure();
     final b = List<int>.generate(16, (_) => azar.nextInt(256));
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
@@ -51,7 +51,9 @@ class Borrador {
   /// «grabar», «escribir» o «adjuntar».
   String modo;
   String titulo;
-  String? tipo;
+
+  /// Con qué cosa se verá en el mapa.
+  String? cosa;
   String epoca;
   String texto;
   String narrador;
@@ -86,6 +88,7 @@ class Borrador {
   /// Como mucho tiene el sitio: no hay historia a medias por la que preguntar.
   bool get sinContar =>
       [titulo, texto, epoca, narrador, parentesco].every((t) => t.trim().isEmpty) &&
+      cosa == null &&
       audioRuta == null &&
       audioSegundos == null &&
       fotos.isEmpty;
@@ -103,7 +106,7 @@ class Borrador {
     'sitio': sitio,
     'modo': modo,
     'titulo': titulo,
-    'tipo': tipo,
+    'cosa': cosa,
     'epoca': epoca,
     'texto': texto,
     'narrador': narrador,
@@ -128,7 +131,7 @@ class Borrador {
     sitio: j['sitio'] as String? ?? '',
     modo: j['modo'] as String? ?? 'grabar',
     titulo: j['titulo'] as String? ?? '',
-    tipo: j['tipo'] as String?,
+    cosa: j['cosa'] as String?,
     epoca: j['epoca'] as String? ?? '',
     texto: j['texto'] as String? ?? '',
     narrador: j['narrador'] as String? ?? '',
@@ -136,7 +139,8 @@ class Borrador {
     fallecido: j['fallecido'] as bool? ?? false,
     permiso: j['permiso'] as bool? ?? false,
     licencia: j['licencia'] as String? ?? 'CC-BY-SA-4.0',
-    paso: (j['paso'] as int? ?? 1).clamp(1, 4),
+    // Uno guardado antes de que hubiera cosas sigue por elegir la suya.
+    paso: j.containsKey('cosa') ? (j['paso'] as int? ?? 1).clamp(1, 6) : math.min(j['paso'] as int? ?? 1, 2),
     audioRuta: j['audioRuta'] as String?,
     audioSegundos: j['audioSegundos'] as int?,
     aproximado: j['aproximado'] as bool? ?? false,

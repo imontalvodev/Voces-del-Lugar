@@ -24,6 +24,8 @@ class VdlColors extends ThemeExtension<VdlColors> {
     required this.sobrePeligro,
     required this.sombra,
     required this.scrim,
+    required this.pared,
+    required this.mesa,
   });
   final Color fondo,
       superficie,
@@ -42,54 +44,61 @@ class VdlColors extends ThemeExtension<VdlColors> {
       sombraBoton;
 
   // No están en el handoff pero sí en el CSS del diseño (.vdl): el texto sobre
-  // añil, ocre y carmín, la sombra sólida de las fichas y el velo de los diálogos.
+  // azul, ocre y rojo, la sombra de las fichas y el velo de los diálogos.
   final Color sobreAcento, sobreOcre, sobrePeligro, sombra, scrim;
+
+  /// Donde se apoya la cosa de cada historia al abrirla.
+  final Color pared, mesa;
 
   static VdlColors of(BuildContext context) => Theme.of(context).extension<VdlColors>()!;
 
   static const claro = VdlColors(
-    fondo: Color(0xFFF1F4F7),
+    fondo: Color(0xFFF1F4FC),
     superficie: Color(0xFFFFFFFF),
-    ficha: Color(0xFFF7F9FB),
-    tinta: Color(0xFF17212B),
-    piedra: Color(0xFF51606E),
-    filete: Color(0xFFD3DAE1),
-    borde: Color(0xFF7B8894),
-    acento: Color(0xFFB3204D),
-    acentoHondo: Color(0xFF8A1439),
-    acentoVelo: Color(0xFFFBE9EF),
+    ficha: Color(0xFFEEF2FB),
+    tinta: Color(0xFF1E2B52),
+    piedra: Color(0xFF4D5979),
+    filete: Color(0xFFD6DDEF),
+    borde: Color(0xFF7480A3),
+    acento: Color(0xFF2450D8),
+    acentoHondo: Color(0xFF1B3FB0),
+    acentoVelo: Color(0xFFE6ECFC),
     ocre: Color(0xFFF2B632),
     ocreTinta: Color(0xFF8A5A00),
-    peligro: Color(0xFFA33A00),
-    verde: Color(0xFF2F6B4F),
-    sombraBoton: Color(0x4717212B),
+    peligro: Color(0xFFA3231B),
+    verde: Color(0xFF246B4A),
+    sombraBoton: Color(0x4D1E2B52),
     sobreAcento: Color(0xFFFFFFFF),
-    sobreOcre: Color(0xFF17212B),
+    sobreOcre: Color(0xFF1E2B52),
     sobrePeligro: Color(0xFFFFFFFF),
-    sombra: Color(0x2917212B),
-    scrim: Color(0x9E17212B),
+    sombra: Color(0x291E2B52),
+    scrim: Color(0x9E1E2B52),
+    pared: Color(0xFFFFE0A8),
+    mesa: Color(0xFFF3B65B),
   );
   static const oscuro = VdlColors(
-    fondo: Color(0xFF11171D),
-    superficie: Color(0xFF263240),
-    ficha: Color(0xFF2E3B4A),
-    tinta: Color(0xFFF1F4F7),
-    piedra: Color(0xFFB7C1CB),
-    filete: Color(0xFF40505F),
-    borde: Color(0xFF93A1AF),
-    acento: Color(0xFFFF8FB0),
-    acentoHondo: Color(0xFFFFC2D4),
-    acentoVelo: Color(0xFF3B1F2B),
+    fondo: Color(0xFF121830),
+    superficie: Color(0xFF1C2443),
+    ficha: Color(0xFF263057),
+    tinta: Color(0xFFF0F3FC),
+    piedra: Color(0xFFB5C0DF),
+    filete: Color(0xFF3A4674),
+    borde: Color(0xFF8F9CC4),
+    acento: Color(0xFFA9BEFF),
+    acentoHondo: Color(0xFFD2DDFF),
+    acentoVelo: Color(0xFF2A3768),
     ocre: Color(0xFFF2C14E),
     ocreTinta: Color(0xFFF2C14E),
-    peligro: Color(0xFFFFB08A),
-    verde: Color(0xFF7CC4A0),
+    peligro: Color(0xFFFFB4A8),
+    verde: Color(0xFF86D0AC),
     sombraBoton: Color(0x80000000),
-    sobreAcento: Color(0xFF2A0714),
-    sobreOcre: Color(0xFF11171D),
-    sobrePeligro: Color(0xFF2B1000),
+    sobreAcento: Color(0xFF0E1A45),
+    sobreOcre: Color(0xFF121830),
+    sobrePeligro: Color(0xFF3A0A05),
     sombra: Color(0x66000000),
     scrim: Color(0xB3000000),
+    pared: Color(0xFF31406F),
+    mesa: Color(0xFF6B4A2A),
   );
 
   @override

@@ -12,6 +12,7 @@ import 'package:voces/api.dart';
 import 'package:voces/pages/map_page.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/barra_anos.dart';
 import 'package:voces/ui/chinchetas.dart';
 import 'package:voces/ui/ficha.dart';
 
@@ -20,7 +21,7 @@ Map<String, dynamic> _historia(
   String place = 'plaza',
   String name = 'Plaza Mayor',
   bool audio = false,
-  String category = 'anecdota',
+  int? year = 1950,
   double lat = 40.2,
   double lng = -3.7,
   bool aproximado = false,
@@ -30,10 +31,9 @@ Map<String, dynamic> _historia(
   'title': 'Historia $i',
   'narrator_name': 'Carmen Ruiz',
   'narrator_relation': 'abuela',
-  'decade_approx': 1950,
+  'decade_approx': year,
   'license': 'CC-BY-SA-4.0',
   'status': 'published',
-  'category': category,
   'place': {'id': place, 'name': name, 'latitude': lat, 'longitude': lng, 'approximate': aproximado},
   'media': [
     if (audio) {'id': 'm$i', 'url': '/api/v1/media/m$i', 'duration_seconds': 252},
@@ -41,8 +41,8 @@ Map<String, dynamic> _historia(
 };
 
 /// Otro sitio lo bastante lejos para que no se junte con la plaza.
-Map<String, dynamic> _ancha(int i, {String category = 'anecdota'}) =>
-    _historia(i, place: 'ancha', name: 'Calle Ancha', lat: 42.2, category: category);
+Map<String, dynamic> _ancha(int i, {int? year}) =>
+    _historia(i, place: 'ancha', name: 'Calle Ancha', lat: 42.2, year: year ?? 1950);
 
 class _Llamadas {
   final pedidas = <bool>[];
@@ -222,12 +222,14 @@ void main() {
     expect(find.text('Historia 1'), findsOneWidget);
     expect(find.text('4:12'), findsOneWidget);
     expect(find.byType(FichaHistoria), findsNWidgets(2));
-    expect(find.text('Contar algo de aquí'), findsNothing);
+    expect(find.text('Contar una'), findsNothing);
     await _tocar(tester, find.text('Contar otra de este sitio'));
     expect(llamadas.contadas, [const LatLng(40.2, -3.7)]);
     expect(llamadas.nombres, ['Plaza Mayor']);
     await _tocar(tester, find.byTooltip('Cerrar'));
-    expect(find.byType(FichaHistoria), findsNothing);
+    // Queda la que se destaca bajo la barra de años.
+    expect(find.byType(FichaHistoria), findsOneWidget);
+    expect(find.byType(BarraAnos), findsOneWidget);
   });
 
   testWidgets('solo un lugar aproximado elegido enseña su zona', (tester) async {
@@ -260,12 +262,12 @@ void main() {
 
   testWidgets('la franja de la hoja abre las historias de la zona', (tester) async {
     await _mapa(tester, historias: [_historia(1), _ancha(2)]);
-    await _tocar(tester, find.text('2 historias en esta zona'));
+    await _tocar(tester, find.text('Ver la lista'));
     expect(find.byType(FichaHistoria), findsNWidgets(2));
-    expect(find.text('Contar algo de aquí'), findsNothing);
-    await _tocar(tester, find.byTooltip('Cerrar la lista'));
-    expect(find.byType(FichaHistoria), findsNothing);
-    expect(find.text('Contar algo de aquí'), findsOneWidget);
+    expect(find.text('Contar una'), findsNothing);
+    await _tocar(tester, find.text('Cerrar la lista'));
+    expect(find.byType(FichaHistoria), findsOneWidget);
+    expect(find.text('Contar una'), findsOneWidget);
   });
 
   testWidgets('sin conexión lo dice con «Volver a intentarlo»', (tester) async {
@@ -336,7 +338,7 @@ void main() {
     expect(find.text('¿Pasó algo aquí?'), findsOneWidget);
     expect(find.text('Cuéntalo y quedará marcado en el mapa.'), findsOneWidget);
     expect(find.byType(PinNuevo), findsOneWidget);
-    expect(find.text('Contar algo de aquí'), findsNothing);
+    expect(find.text('Contar una'), findsNothing);
     await tester.tap(find.text('Contarlo aquí'));
     expect(llamadas.contadas.single, isNotNull);
     await tester.tap(find.text('Cancelar'));
@@ -348,7 +350,7 @@ void main() {
     await _mapa(tester, ventana: const Size(1440, 1000), historias: [_historia(1), _historia(2)]);
     expect(find.text('2 historias en esta zona'), findsOneWidget);
     expect(find.byType(FichaHistoria), findsNWidgets(2));
-    expect(find.byTooltip('Cerrar la lista'), findsNothing);
+    expect(find.text('Cerrar la lista'), findsNothing);
     expect(find.byTooltip('Ir a donde estoy'), findsOneWidget);
     expect(find.byTooltip('Acercar'), findsOneWidget);
     expect(find.text('© OpenMapTiles © OpenStreetMap'), findsOneWidget);
@@ -359,48 +361,45 @@ void main() {
     expect(find.text('Toca el mapa en el sitio donde pasó algo para contarlo.'), findsOneWidget);
   });
 
-  testWidgets('filtrar por tipo cambia chinchetas y recuento, y se puede quitar', (tester) async {
-    await _mapa(
-      tester,
-      historias: [
-        _historia(1),
-        _historia(2),
-        _ancha(3, category: 'leyenda'),
-      ],
-    );
-    await _tocar(tester, find.text('Leyenda'));
+  testWidgets('elegir una década cambia el mapa y el recuento, y se puede quitar', (tester) async {
+    await _mapa(tester, historias: [_historia(1), _historia(2), _ancha(3, year: 1965)]);
+    await _tocar(tester, find.text('60'));
     expect(find.byType(Chincheta), findsOneWidget);
     expect(find.text('1 historia en esta zona'), findsOneWidget);
-    await _tocar(tester, find.text('Leyenda'));
+    await _tocar(tester, find.text('Todos'));
     expect(find.byType(Chincheta), findsNWidgets(2));
     expect(find.text('3 historias en esta zona'), findsOneWidget);
   });
 
-  testWidgets('los sitios cercanos se agrupan y tocar el círculo acerca el mapa', (tester) async {
+  testWidgets('los sitios cercanos se agrupan y tocar el montón acerca el mapa', (tester) async {
+    // Alta: en una baja el centro del mapa queda detrás de los botones.
     await _mapa(
       tester,
+      ventana: const Size(412, 1300),
       historias: [
         _historia(1),
         _historia(2, place: 'ancha', name: 'Calle Ancha', lng: -3.6),
       ],
     );
-    expect(find.byType(CirculoGrupo), findsOneWidget);
+    expect(find.byType(Monton), findsOneWidget);
     expect(find.byType(Chincheta), findsNothing);
-    await _tocar(tester, find.byType(CirculoGrupo));
-    expect(find.byType(CirculoGrupo), findsNothing);
+    await _tocar(tester, find.byType(Monton));
+    expect(find.byType(Monton), findsNothing);
     expect(find.byType(Chincheta), findsNWidgets(2));
   });
 
   testWidgets('un grupo que no se puede separar abre su lista', (tester) async {
+    // Alta: en una baja el centro del mapa queda detrás de los botones.
     await _mapa(
       tester,
+      ventana: const Size(412, 1300),
       historias: [
         _historia(1),
         _historia(2, place: 'fuente', name: 'La Fuente'),
         _ancha(3),
       ],
     );
-    await _tocar(tester, find.byType(CirculoGrupo));
+    await _tocar(tester, find.byType(Monton));
     expect(find.text('2 historias en este punto'), findsOneWidget);
     expect(find.byType(FichaHistoria), findsNWidgets(2));
     expect(find.text('Historia 3'), findsNothing);
@@ -412,9 +411,9 @@ void main() {
     expect(llamadas.cuenta, 1);
   });
 
-  testWidgets('«Contar algo de aquí» de lejos no marca ningún sitio', (tester) async {
+  testWidgets('«Contar una» de lejos no marca ningún sitio', (tester) async {
     final llamadas = await _mapa(tester);
-    await tester.tap(find.text('Contar algo de aquí'));
+    await tester.tap(find.text('Contar una'));
     expect(llamadas.contadas, [null]);
   });
 
@@ -425,9 +424,11 @@ void main() {
       await _mapa(tester, ventana: ventana, historias: [_historia(1, audio: true), _historia(2), _ancha(3)]);
       expect(tester.takeException(), isNull);
       if (ventana.width < 1024) {
-        await _tocar(tester, find.text('3 historias en esta zona'));
+        await tester.ensureVisible(find.text('Ver la lista'));
+        await _tocar(tester, find.text('Ver la lista'));
         expect(tester.takeException(), isNull);
-        await _tocar(tester, find.byTooltip('Cerrar la lista'));
+        await tester.ensureVisible(find.text('Cerrar la lista'));
+        await _tocar(tester, find.text('Cerrar la lista'));
       }
       tester.state<MapPageState>(find.byType(MapPage)).mostrarLugar('plaza', const LatLng(40.2, -3.7));
       await tester.pumpAndSettle();
@@ -440,16 +441,16 @@ void main() {
   testWidgets('con el teclado abierto solo queda el buscador', (tester) async {
     await _mapa(tester);
     final campo = tester.state(find.byType(EditableText));
-    expect(find.text('Contar algo de aquí'), findsOneWidget);
+    expect(find.text('Contar una'), findsOneWidget);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
     // El mismo campo: si se rehiciera, el teclado se cerraría solo.
     expect(tester.state(find.byType(EditableText)), same(campo));
-    expect(find.text('Contar algo de aquí'), findsNothing);
-    expect(find.text('Leyenda'), findsNothing);
+    expect(find.text('Contar una'), findsNothing);
+    expect(find.byType(BarraAnos), findsNothing);
     tester.view.viewInsets = FakeViewPadding.zero;
     await tester.pumpAndSettle();
-    expect(find.text('Contar algo de aquí'), findsOneWidget);
+    expect(find.text('Contar una'), findsOneWidget);
   });
 }

@@ -25,7 +25,7 @@ class SelectorLetra extends StatelessWidget {
               header: true,
               child: Text(
                 '¿Cómo lees mejor?',
-                style: letra.bodyMedium!.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
+                style: letra.bodyMedium!.copyWith(fontSize: 20, fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(height: 10),
@@ -78,7 +78,7 @@ class SelectorLetra extends StatelessWidget {
                                   style: letra.bodyMedium!.copyWith(
                                     fontSize: 16 * tamano.escala,
                                     height: 1.25,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 Text(

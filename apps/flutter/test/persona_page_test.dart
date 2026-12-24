@@ -128,8 +128,6 @@ void main() {
     await _pulsar(tester, find.text('Historia 2'));
     expect(find.byType(StoryPage), findsOneWidget);
     expect(tester.widget<StoryPage>(find.byType(StoryPage)).story.id, 's2');
-    // El fondo del mapa no se puede dibujar en las pruebas.
-    expect(tester.takeException(), isUnsupportedError);
   });
 
   testWidgets('la dirección /persona/<id> abre su página', (tester) async {
@@ -159,7 +157,13 @@ void main() {
   testWidgets('el mapa pone una chincheta por sitio, no por historia', (tester) async {
     await _pagina(
       tester,
-      json: _persona(historias: [_historia(1), _historia(2), _historia(3, lugar: 'p2', latitud: 41.81)]),
+      json: _persona(
+        historias: [
+          _historia(1),
+          _historia(2),
+          _historia(3, lugar: 'p2', latitud: 41.81),
+        ],
+      ),
     );
     expect(find.byType(FichaHistoria), findsNWidgets(3));
     expect(find.byType(Chincheta), findsNWidgets(2));

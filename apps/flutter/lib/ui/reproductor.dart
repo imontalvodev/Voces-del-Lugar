@@ -240,12 +240,7 @@ class ReproductorVista extends StatelessWidget {
           Text(
             '10',
             textScaler: TextScaler.noScaling,
-            style: TextStyle(
-              fontFamily: 'AtkinsonHyperlegibleNext',
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: c.tinta,
-            ),
+            style: TextStyle(fontFamily: 'Gabarito', fontSize: 13, fontWeight: FontWeight.w700, color: c.tinta),
           ),
         ],
       ),
@@ -282,7 +277,7 @@ class ReproductorVista extends StatelessWidget {
                         liveRegion: true,
                         child: Text(
                           estado.texto,
-                          style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+                          style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
                         ),
                       ),
                       _Barra(
@@ -320,7 +315,7 @@ class ReproductorVista extends StatelessWidget {
                         child: Text(
                           etiquetaVelocidad(velocidad),
                           textAlign: TextAlign.center,
-                          style: letra.bodySmall!.copyWith(fontWeight: FontWeight.w800, color: c.tinta),
+                          style: letra.bodySmall!.copyWith(fontWeight: FontWeight.w700, color: c.tinta),
                         ),
                       ),
                     ),

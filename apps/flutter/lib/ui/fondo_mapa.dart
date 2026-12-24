@@ -37,7 +37,7 @@ class AtribucionMapa extends StatelessWidget {
       color: c.superficie.withValues(alpha: .88),
       child: Text(
         '© OpenMapTiles © OpenStreetMap',
-        style: TextStyle(fontFamily: 'AtkinsonHyperlegibleNext', fontSize: 13, height: 1.3, color: c.piedra),
+        style: TextStyle(fontFamily: 'Gabarito', fontSize: 13, height: 1.3, color: c.piedra),
       ),
     );
   }

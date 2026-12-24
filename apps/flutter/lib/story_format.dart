@@ -27,21 +27,6 @@ String roleLabel(String role) {
   };
 }
 
-/// Las categorías que acepta la API, en el orden en que se ofrecen.
-const storyCategories = ['anecdota', 'leyenda', 'oficio', 'tradicion', 'evento', 'otro'];
-
-String categoryLabel(String category) {
-  return switch (category) {
-    'anecdota' => 'Anécdota',
-    'leyenda' => 'Leyenda',
-    'oficio' => 'Oficio',
-    'tradicion' => 'Tradición',
-    'evento' => 'Evento',
-    'otro' => 'Otro',
-    _ => category,
-  };
-}
-
 String licenseLabel(String license) {
   return switch (license) {
     'CC-BY-SA-4.0' => 'CC BY-SA 4.0',
@@ -67,6 +52,20 @@ String? decadeLabel(int? year) {
   if (decade >= 1920 && decade <= 1990) return 'Años ${decade % 100}';
   return 'Década de $decade';
 }
+
+/// Las épocas de la barra del mapa: una por década, con lo anterior a 1940 junto.
+const epocas = [1930, 1940, 1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
+
+/// La época de las historias que no dicen cuándo pasaron.
+const sinFecha = 0;
+
+int epocaDe(int? year) => year == null ? sinFecha : (year - year % 10).clamp(epocas.first, epocas.last);
+
+String nombreEpoca(int epoca) => switch (epoca) {
+  sinFecha => 'Sin fecha',
+  1930 => 'Antes de 1940',
+  _ => decadeLabel(epoca)!,
+};
 
 /// «Nº 0142»: el número de ficha con al menos cuatro cifras.
 String numeroFicha(int numero) => 'Nº ${numero.toString().padLeft(4, '0')}';

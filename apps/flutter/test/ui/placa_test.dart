@@ -19,16 +19,16 @@ void main() {
     expect(tester.getSize(find.byKey(const Key('m'))).height, 48);
   });
 
-  testWidgets('el principal es del color de la app, redondo y sin sombra', (tester) async {
+  testWidgets('el principal va relleno de tinta y sin sombra', (tester) async {
     await montar(tester, BotonPlaca(etiqueta: 'Guardar la historia', onPressed: () {}));
     final d = decoracion(tester, find.byType(BotonPlaca));
-    expect(d.color, claro.acento);
-    expect((d.border as Border).top, BorderSide(color: claro.acento, width: 2));
-    expect(d.borderRadius, BorderRadius.circular(30));
+    expect(d.color, claro.tinta);
+    expect((d.border as Border).top, BorderSide(color: claro.tinta, width: 2));
+    expect(d.borderRadius, BorderRadius.circular(16));
     expect(d.boxShadow, isEmpty);
     final texto = tester.widget<Text>(find.text('Guardar la historia'));
-    expect(texto.style!.color, claro.sobreAcento);
-    expect(texto.style!.fontWeight, FontWeight.w800);
+    expect(texto.style!.color, claro.superficie);
+    expect(texto.style!.fontWeight, FontWeight.w700);
   });
 
   testWidgets('secundario, peligro y peligro con borde llevan sus colores', (tester) async {

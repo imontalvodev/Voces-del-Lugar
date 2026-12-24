@@ -99,7 +99,7 @@ class Vacio extends StatelessWidget {
             Text(
               titulo,
               textAlign: TextAlign.center,
-              style: letra.bodyMedium!.copyWith(fontSize: 20, fontWeight: FontWeight.w800, height: 1.3),
+              style: letra.bodyMedium!.copyWith(fontSize: 20, fontWeight: FontWeight.w700, height: 1.3),
             ),
             if (texto != null)
               Padding(

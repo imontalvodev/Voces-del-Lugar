@@ -69,12 +69,12 @@ VocesApi _api({String? rol}) {
 /// Cada pantalla, con su API de prueba.
 final _pantallas = <String, Widget Function()>{
   'Bienvenida': () => BienvenidaPage(letra: PreferenciaLetra(TamanoLetra.normal), onEmpezar: () {}),
-  'Ficha': () => StoryPage(story: StoryPin.fromJson(_historia('a', 'published')), conTeselas: false),
+  'Ficha': () => StoryPage(story: StoryPin.fromJson(_historia('a', 'published'))),
   'Ficha en revisión': () {
     final api = _api(rol: 'curator');
     return ApiScope(
       api: api,
-      child: StoryPage(story: StoryPin.fromJson(_historia('b', 'pending_review')), conTeselas: false),
+      child: StoryPage(story: StoryPin.fromJson(_historia('b', 'pending_review'))),
     );
   },
   'Entrar': () => EntrarPage(api: _api(), onHecho: () {}),
@@ -195,7 +195,7 @@ void main() {
       'Volver',
       'Compartir',
       'La noche que se heló la fuente',
-      'Plaza Mayor · Años 50',
+      'Plaza Mayor. Años 50',
       'Lo cuenta Carmen Ruiz, abuela. Lo guardó Lucía Ortega.',
     ];
     final posiciones = [for (final t in orden) leido.indexOf(t)];
@@ -208,8 +208,8 @@ void main() {
     final semantica = tester.ensureSemantics();
     await _montar(tester, _pantallas['Contar']!(), oscuro: false);
     final leido = lectura(tester);
-    expect(leido.indexOf('Paso 1 de 4: Sitio'), lessThan(leido.indexOf('¿Dónde pasó?')));
-    expect(leido.last, 'Siguiente: historia');
+    expect(leido.indexOf('Paso 1 de 6: Sitio'), lessThan(leido.indexOf('¿Dónde pasó?')));
+    expect(leido.last, 'Seguir');
     semantica.dispose();
   });
 }

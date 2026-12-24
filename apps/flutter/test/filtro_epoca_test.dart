@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' show FlutterMap;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,11 +12,13 @@ import 'package:voces/pages/map_page.dart';
 import 'package:voces/pages/story_page.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/buscador.dart';
 import 'package:voces/ui/chinchetas.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/ficha.dart';
 import 'package:voces/ui/placa.dart';
 
-Map<String, dynamic> _historia(int i, int? year, {String category = 'anecdota'}) => {
+Map<String, dynamic> _historia(int i, int? year, {String? sitio, double lng = -3.7}) => {
   'id': 's$i',
   'number': i,
   'title': 'Historia $i',
@@ -23,8 +26,7 @@ Map<String, dynamic> _historia(int i, int? year, {String category = 'anecdota'})
   'decade_approx': year,
   'license': 'CC-BY-SA-4.0',
   'status': 'published',
-  'category': category,
-  'place': {'id': 'plaza', 'name': 'Plaza Mayor', 'latitude': 40.2, 'longitude': -3.7},
+  'place': {'id': sitio ?? 'plaza', 'name': 'Plaza Mayor', 'latitude': 40.2, 'longitude': lng},
   'media': <Object>[],
 };
 
@@ -33,14 +35,18 @@ final _todas = [
   for (final (i, year) in const [1939, 1940, 1959, 1960, 1979, 1980, 1999, 2000, null].indexed) _historia(i + 1, year),
 ];
 
-const _porEpoca = {
-  'Antes de 1940': [1],
-  'Años 40 y 50': [2, 3],
-  'Años 60 y 70': [4, 5],
-  'Años 80 y 90': [6, 7],
-  'Desde 2000': [8],
-  'Sin fecha': [9],
-};
+/// La cifra que se toca, el nombre de la época y las historias suyas.
+const _porEpoca = [
+  ('<40', 'Antes de 1940', [1]),
+  ('40', 'Años 40', [2]),
+  ('50', 'Años 50', [3]),
+  ('60', 'Años 60', [4]),
+  ('70', 'Años 70', [5]),
+  ('80', 'Años 80', [6]),
+  ('90', 'Años 90', [7]),
+  ('00', 'Década de 2000', [8]),
+  ('Sin fecha', 'Sin fecha', [9]),
+];
 
 /// Alta, para que el panel de escritorio componga todas las fichas.
 const _alta = Size(1440, 3000);
@@ -86,82 +92,78 @@ Future<void> _tocar(WidgetTester tester, Finder que) async {
 
 Finder _pildora(String texto) => find.widgetWithText(PlacaPulsable, texto);
 
-/// La fila de la hoja: va por encima de la píldora en el árbol.
-Future<void> _elegir(WidgetTester tester, String pildora, String opcion) async {
-  await _tocar(tester, _pildora(pildora));
-  await _tocar(tester, _pildora(opcion).last);
-}
-
-void _enLaHoja(String opcion, int n) => expect(
-  find.descendant(of: _pildora(opcion).last, matching: find.text('$n')),
-  findsOneWidget,
-  reason: opcion,
-);
+bool _marcado(WidgetTester tester, String boton) => tester.widget<PlacaPulsable>(_pildora(boton)).seleccionado!;
 
 void main() {
   testWidgets('cada época respeta sus límites', (tester) async {
     await _mapa(tester, _todas);
-    var actual = 'Época';
-    for (final MapEntry(key: epoca, value: suyas) in _porEpoca.entries) {
-      await _elegir(tester, actual, epoca);
-      actual = epoca;
-      expect(find.byType(FichaHistoria), findsNWidgets(suyas.length), reason: epoca);
-      for (final i in suyas) {
-        expect(find.text('Historia $i'), findsOneWidget, reason: epoca);
-      }
-      expect(find.text('${recuentoHistorias(suyas.length)} en esta zona'), findsOneWidget, reason: epoca);
-    }
-  });
-
-  testWidgets('la hoja cuenta las historias de cada opción y marca la elegida', (tester) async {
-    await _mapa(tester, _todas);
-    await _tocar(tester, _pildora('Época'));
-    _enLaHoja('Cualquiera', 9);
-    for (final MapEntry(key: epoca, value: suyas) in _porEpoca.entries) {
-      _enLaHoja(epoca, suyas.length);
-    }
-    expect(tester.widget<PlacaPulsable>(_pildora('Cualquiera')).seleccionado, isTrue);
-    expect(tester.widget<PlacaPulsable>(_pildora('Sin fecha')).seleccionado, isFalse);
-  });
-
-  testWidgets('la píldora activa lleva su nombre y «Cualquiera» la quita', (tester) async {
-    await _mapa(tester, _todas);
-    await _elegir(tester, 'Época', 'Desde 2000');
-    expect(find.text('Época'), findsNothing);
-    expect(tester.widget<PlacaPulsable>(_pildora('Desde 2000')).seleccionado, isTrue);
-    await _elegir(tester, 'Desde 2000', 'Cualquiera');
-    expect(tester.widget<PlacaPulsable>(_pildora('Época')).seleccionado, isFalse);
+    expect(find.text('Todos los años'), findsOneWidget);
     expect(find.text('9 historias en esta zona'), findsOneWidget);
+    for (final (cifra, nombre, suyas) in _porEpoca) {
+      await _tocar(tester, find.text(cifra).first);
+      expect(find.text(nombre), findsWidgets);
+      expect(find.byType(FichaHistoria), findsNWidgets(suyas.length), reason: nombre);
+      for (final i in suyas) {
+        expect(find.text('Historia $i'), findsOneWidget, reason: nombre);
+      }
+      expect(find.text('${recuentoHistorias(suyas.length)} en esta zona'), findsOneWidget, reason: nombre);
+    }
+    await _tocar(tester, _pildora('Todos'));
+    expect(find.byType(FichaHistoria), findsNWidgets(9));
   });
 
-  testWidgets('se combina con el tipo y dice cuándo no queda nada', (tester) async {
-    await _mapa(tester, [_historia(1, 1950), _historia(2, 1950, category: 'leyenda'), _historia(3, 1970)]);
-    await _tocar(tester, _pildora('Leyenda').first);
-    await _tocar(tester, _pildora('Época'));
-    _enLaHoja('Cualquiera', 1);
-    _enLaHoja('Años 40 y 50', 1);
-    _enLaHoja('Años 60 y 70', 0);
-    await _tocar(tester, _pildora('Años 40 y 50'));
-    expect(find.text('1 historia en esta zona'), findsOneWidget);
-    expect(find.text('Historia 2'), findsOneWidget);
-    expect(find.text('Historia 1'), findsNothing);
-    await _elegir(tester, 'Años 40 y 50', 'Años 60 y 70');
-    expect(find.text('Aquí no hay ninguna con esos filtros'), findsOneWidget);
+  testWidgets('los botones dicen lo que está elegido', (tester) async {
+    await _mapa(tester, _todas);
+    expect([_marcado(tester, 'Todos'), _marcado(tester, 'Sin fecha')], [true, false]);
+    await _tocar(tester, _pildora('Sin fecha'));
+    expect([_marcado(tester, 'Todos'), _marcado(tester, 'Sin fecha')], [false, true]);
+    await _tocar(tester, find.text('60'));
+    expect([_marcado(tester, 'Todos'), _marcado(tester, 'Sin fecha')], [false, false]);
+  });
+
+  testWidgets('sin historias sin fecha no se ofrece ese botón', (tester) async {
+    await _mapa(tester, [_historia(1, 1950)]);
+    expect(find.text('Sin fecha'), findsNothing);
+  });
+
+  testWidgets('una década vacía lo dice y deja las demás en gris', (tester) async {
+    await _mapa(tester, [_historia(1, 1950), _historia(2, 1970, sitio: 'ancha', lng: -1)]);
+    Finder apagadas() => find.byWidgetPredicate((w) => w is DibujoCosa && w.apagada);
+    expect(apagadas(), findsNothing);
+    await _tocar(tester, find.text('50'));
+    expect(find.byType(Chincheta), findsOneWidget);
+    expect(apagadas(), findsOneWidget);
+    await _tocar(tester, find.text('90'));
+    expect(find.text('Aquí nadie ha contado nada de entonces'), findsOneWidget);
     expect(find.byType(Chincheta), findsNothing);
     expect(find.byType(FichaHistoria), findsNothing);
+    expect(apagadas(), findsNWidgets(2));
   });
 
-  testWidgets('ir a un sitio concreto quita los dos filtros', (tester) async {
-    await _mapa(tester, [_historia(1, 1950), _historia(2, 1970, category: 'leyenda')]);
-    await _tocar(tester, _pildora('Leyenda').first);
-    await _elegir(tester, 'Época', 'Desde 2000');
+  testWidgets('si la elegida queda tapada, el mapa se aleja; si se ve, no se mueve', (tester) async {
+    // En el móvil, a zoom 6, los dos sitios de los 70 caen pegados a los bordes.
+    await _mapa(tester, [
+      _historia(1, 1950),
+      _historia(2, 1970, sitio: 'oeste', lng: -7.9),
+      _historia(3, 1970, sitio: 'este', lng: 0.5),
+    ], ventana: const Size(412, 915));
+    double zoom() => tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera.zoom;
+    final antes = zoom();
+    await _tocar(tester, find.text('70'));
+    expect(zoom(), lessThan(antes));
+    final despues = zoom();
+    await _tocar(tester, find.text('70'));
+    expect(zoom(), despues);
+  });
+
+  testWidgets('ir a un sitio concreto quita la época elegida', (tester) async {
+    await _mapa(tester, [_historia(1, 1950), _historia(2, 1970)]);
+    await _tocar(tester, find.text('90'));
     tester.state<MapPageState>(find.byType(MapPage)).mostrarLugar('plaza', const LatLng(40.2, -3.7));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.byType(FichaHistoria), findsNWidgets(2));
-    expect(tester.widget<PlacaPulsable>(_pildora('Época')).seleccionado, isFalse);
-    expect(tester.widget<PlacaPulsable>(_pildora('Leyenda').first).seleccionado, isFalse);
   });
 
   testWidgets('elegir una historia en el buscador la abre', (tester) async {
@@ -169,21 +171,18 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Hist');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    await _tocar(tester, find.text('Historia 1'));
+    await _tocar(tester, find.descendant(of: find.byType(BuscadorLugares), matching: find.text('Historia 1')));
     expect(find.byType(StoryPage), findsOneWidget);
-    // El fondo del mapa no se puede dibujar en las pruebas.
-    expect(tester.takeException(), isUnsupportedError);
   });
 
-  testWidgets('con letra muy grande la hoja se desplaza y se puede elegir la última', (tester) async {
+  testWidgets('con letra muy grande la barra se puede usar', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await _mapa(tester, _todas, ventana: const Size(412, 600));
-    await _tocar(tester, _pildora('Época'));
     expect(tester.takeException(), isNull);
-    expect(tester.getSize(_pildora('Sin fecha')).height, greaterThanOrEqualTo(48));
     await _tocar(tester, _pildora('Sin fecha'));
     expect(tester.takeException(), isNull);
+    expect(tester.getSize(_pildora('Sin fecha')).height, greaterThanOrEqualTo(48));
     expect(find.text('1 historia en esta zona'), findsOneWidget);
   });
 }

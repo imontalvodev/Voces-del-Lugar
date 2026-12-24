@@ -6,14 +6,21 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test('el borrador se guarda y vuelve como estaba', () async {
-    final b = Borrador(lat: 41.8, lng: -2.4, sitio: 'La fuente', titulo: 'El hielo', tipo: 'anecdota', paso: 3);
+    final b = Borrador(lat: 41.8, lng: -2.4, sitio: 'La fuente', titulo: 'El hielo', cosa: 'pan', paso: 3);
     await b.guardar();
     final otra = await Borrador.cargar();
     expect(otra!.sitio, 'La fuente');
     expect(otra.titulo, 'El hielo');
-    expect(otra.tipo, 'anecdota');
+    expect(otra.cosa, 'pan');
     expect(otra.paso, 3);
     expect(otra.lat, 41.8);
+  });
+
+  test('uno de antes de que hubiera cosas sigue por elegir la suya', () {
+    Map<String, dynamic> viejo(int paso) => {'titulo': 'El hielo', 'tipo': 'oficio', 'paso': paso};
+    expect(Borrador.fromJson(viejo(1)).paso, 1);
+    expect(Borrador.fromJson(viejo(4)).paso, 2);
+    expect(Borrador.fromJson(viejo(4)).cosa, isNull);
   });
 
   test('un borrador vacío o borrado no se recupera', () async {

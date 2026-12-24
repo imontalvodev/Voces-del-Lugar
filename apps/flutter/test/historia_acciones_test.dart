@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -59,7 +58,7 @@ Future<List<http.Request>> _ficha(
     }),
   );
   if (rol != null) api.account = Account(token: 't', id: userId, displayName: 'Ana', role: rol, email: 'a@b.c');
-  final ficha = StoryPage(story: StoryPin.fromJson(actual), conTeselas: false);
+  final ficha = StoryPage(story: StoryPin.fromJson(actual));
   await tester.pumpWidget(
     ApiScope(
       api: api,
@@ -212,10 +211,9 @@ void main() {
     expect(find.text('Alguien ha avisado de un problema. No se ve en el mapa mientras se revisa.'), findsOneWidget);
   });
 
-  testWidgets('una historia aproximada dice «Zona aproximada» y pinta un círculo', (tester) async {
+  testWidgets('una historia aproximada dice «Zona aproximada»', (tester) async {
     await _ficha(tester, json: _json(approximate: true));
     expect(find.text('Zona aproximada'), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is CircleLayer), findsOneWidget);
   });
 
   testWidgets('si el servidor falla al borrar, la ficha sigue abierta y enseña el mensaje', (tester) async {

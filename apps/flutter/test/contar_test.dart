@@ -21,6 +21,8 @@ import 'package:voces/permisos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/buscador.dart';
+import 'package:voces/ui/cosas.dart';
+import 'package:voces/ui/placa.dart';
 
 import 'apoyo/canal_falso.dart';
 
@@ -156,17 +158,27 @@ class _MicroFalso extends RecordPlatform {
   void setOnConfigChanged(String recorderId, void Function(RecordConfig config)? handler) {}
 }
 
-/// Rellena los cuatro pasos con una historia escrita y llega a «Guardar».
+/// Del sitio a la historia, pasando por la cosa y por cuándo pasó. Si algo no
+/// deja salir del primer paso, se queda en él.
+Future<void> _aLaHistoria(WidgetTester tester, {String cosa = 'Pan', String? epoca}) async {
+  await _pulsar(tester, 'Seguir');
+  if (find.text('¿Qué cosa la recuerda?').evaluate().isEmpty) return;
+  await _pulsar(tester, cosa);
+  await _pulsar(tester, 'Seguir');
+  if (epoca != null) await _pulsar(tester, epoca);
+  await _pulsar(tester, 'Seguir');
+}
+
+/// Rellena los seis pasos con una historia escrita y llega a «Guardar».
 Future<void> _rellenar(WidgetTester tester) async {
   await _marcarSitio(tester);
   await tester.enterText(find.byType(TextField).last, 'La fuente');
-  await _pulsar(tester, 'Siguiente: historia');
+  await _aLaHistoria(tester);
   await _pulsar(tester, 'Escribir');
   await tester.enterText(find.byType(TextField).at(0), 'Aquel invierno se heló la fuente.');
   await tester.enterText(find.byType(TextField).at(1), 'La noche que se heló la fuente');
-  await _pulsar(tester, 'Anécdota');
-  await _pulsar(tester, 'Siguiente: quién la cuenta');
-  await _pulsar(tester, 'Siguiente: permiso');
+  await _pulsar(tester, 'Seguir');
+  await _pulsar(tester, 'Seguir');
   await _pulsar(tester, 'Quien la cuenta');
   await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
 }
@@ -178,13 +190,12 @@ void main() {
     await clave.currentState!.empezarEn(const LatLng(40.34567, -3.61234), 'El barrio');
     await tester.pumpAndSettle();
     await _pulsar(tester, 'Mostrar solo la zona');
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester);
     await _pulsar(tester, 'Escribir');
     await tester.enterText(find.byType(TextField).at(0), 'Allí se lavaba.');
     await tester.enterText(find.byType(TextField).at(1), 'El lavadero viejo');
-    await _pulsar(tester, 'Anécdota');
-    await _pulsar(tester, 'Siguiente: quién la cuenta');
-    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Seguir');
+    await _pulsar(tester, 'Seguir');
     await _pulsar(tester, 'Quien la cuenta');
     await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
     await _pulsar(tester, 'Guardar la historia');
@@ -209,7 +220,7 @@ void main() {
     await _rellenar(tester);
     await _pulsar(tester, 'Atrás');
     await _pulsar(tester, 'Ya ha fallecido');
-    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Seguir');
 
     expect(find.text('Su familia'), findsOneWidget);
     expect(find.text('Quien la cuenta'), findsNothing);
@@ -225,7 +236,7 @@ void main() {
     await _pulsar(tester, 'Atrás');
     await _pulsar(tester, 'Ya ha fallecido');
     await _pulsar(tester, 'Ya ha fallecido');
-    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Seguir');
     await _pulsar(tester, 'Guardar la historia');
 
     expect(find.text('Elige quién da el permiso.'), findsOneWidget);
@@ -234,35 +245,32 @@ void main() {
   testWidgets('el asistente completo guarda la historia con todo lo contado', (tester) async {
     final llamadas = await _asistente(tester);
     expect(find.text('¿Dónde pasó?'), findsOneWidget);
-    expect(find.bySemanticsLabel('Paso 1 de 4: Sitio'), findsOneWidget);
+    expect(find.bySemanticsLabel('Paso 1 de 6: Sitio'), findsOneWidget);
 
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester);
     expect(find.text('Acerca el mapa hasta ver la calle.'), findsOneWidget);
     expect(find.text('Escribe el nombre del sitio.'), findsOneWidget);
 
     await _marcarSitio(tester);
     expect(find.text('Sitio marcado'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'La fuente');
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester, cosa: 'Tren', epoca: 'Años 50');
 
     expect(find.text('Cuéntala'), findsOneWidget);
-    await _pulsar(tester, 'Siguiente: quién la cuenta');
+    await _pulsar(tester, 'Seguir');
     expect(find.text('Falta la historia: grábala, escríbela o sube un audio.'), findsOneWidget);
     expect(find.text('Ponle un título.'), findsOneWidget);
-    expect(find.text('Elige un tipo.'), findsOneWidget);
 
     await _pulsar(tester, 'Escribir');
     await tester.enterText(find.byType(TextField).at(0), 'Aquel invierno se heló la fuente.');
     await tester.enterText(find.byType(TextField).at(1), 'La noche que se heló la fuente');
-    await _pulsar(tester, 'Anécdota');
-    await tester.enterText(find.byType(TextField).at(2), 'Años 50');
-    await _pulsar(tester, 'Siguiente: quién la cuenta');
+    await _pulsar(tester, 'Seguir');
 
     expect(find.text('¿Quién la cuenta?'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(0), 'Carmen Ruiz');
     await tester.enterText(find.byType(TextField).at(1), 'abuela');
     await _pulsar(tester, 'Ya ha fallecido');
-    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Seguir');
 
     expect(find.text('Quien cuenta la historia decide si se publica y cómo se puede usar.'), findsOneWidget);
     expect(find.text('El permiso lo da la familia'), findsOneWidget);
@@ -282,7 +290,8 @@ void main() {
     expect(alta.url.path, matches(RegExp(r'^/api/v1/stories/[0-9a-f-]{36}$')));
     expect(cuerpo['title'], 'La noche que se heló la fuente');
     expect(cuerpo['body'], 'Aquel invierno se heló la fuente.');
-    expect(cuerpo['category'], 'anecdota');
+    expect(cuerpo['symbol'], 'tren');
+    expect(cuerpo.containsKey('category'), isFalse);
     expect(cuerpo['decade_approx'], 1950);
     expect(cuerpo['narrator_name'], 'Carmen Ruiz');
     expect(cuerpo['narrator_deceased'], isTrue);
@@ -329,7 +338,7 @@ void main() {
     }
     expect(find.text('Sitio marcado'), findsNothing);
 
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester);
     expect(find.text('Acerca el mapa hasta ver la calle.'), findsOneWidget);
     expect(find.text('¿Dónde pasó?'), findsOneWidget);
   });
@@ -348,7 +357,7 @@ void main() {
     final alPulsar = mapa.camera.center;
     expect(alPulsar, isNot(alSoltar));
 
-    await tester.tap(find.text('Siguiente: historia').last);
+    await tester.tap(find.text('Seguir').last);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -439,9 +448,14 @@ void main() {
     final llamadas = await _asistente(tester);
     await _marcarSitio(tester);
     await tester.enterText(find.byType(TextField).last, 'La fuente');
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester);
     expect(find.text('Cuéntala'), findsOneWidget);
 
+    for (final antes in ['¿Cuándo pasó?', '¿Qué cosa la recuerda?']) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(antes), findsOneWidget);
+    }
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('¿Dónde pasó?'), findsOneWidget);
@@ -462,13 +476,12 @@ void main() {
     final llamadas = await _asistente(tester, conCuenta: false);
     await _marcarSitio(tester);
     await tester.enterText(find.byType(TextField).last, 'La fuente');
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester);
     await _pulsar(tester, 'Escribir');
     await tester.enterText(find.byType(TextField).at(0), 'Texto');
     await tester.enterText(find.byType(TextField).at(1), 'Título');
-    await _pulsar(tester, 'Leyenda');
-    await _pulsar(tester, 'Siguiente: quién la cuenta');
-    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Seguir');
+    await _pulsar(tester, 'Seguir');
     await _pulsar(tester, 'Quien la cuenta');
     await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
     await _pulsar(tester, 'Guardar la historia');
@@ -492,7 +505,7 @@ void main() {
     await _asistente(tester);
     await _marcarSitio(tester);
     await tester.enterText(find.byType(TextField).last, 'La fuente');
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester);
     await tester.tap(find.bySemanticsLabel('Empezar a grabar'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump(const Duration(seconds: 3));
@@ -505,23 +518,53 @@ void main() {
       await tester.pump();
     }
     await tester.pumpAndSettle();
-    expect(find.text('¿Dónde pasó?'), findsOneWidget);
+    expect(find.text('¿Cuándo pasó?'), findsOneWidget);
     expect(micro.paradas, 1);
 
-    await _pulsar(tester, 'Siguiente: historia');
+    await _pulsar(tester, 'Seguir');
     expect(find.text('Grabación terminada'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
     final borrador = await Borrador.cargar();
     expect(borrador!.audioRuta, micro.ruta);
   });
 
-  testWidgets('el lector dice una sola vez «¿Qué tipo de historia es?»', (tester) async {
+  testWidgets('sin cosa no deja seguir; elegirla se guarda y se anuncia', (tester) async {
     final semantica = tester.ensureSemantics();
     await _asistente(tester);
     await _marcarSitio(tester);
     await tester.enterText(find.byType(TextField).last, 'La fuente');
-    await _pulsar(tester, 'Siguiente: historia');
-    expect(find.bySemanticsLabel('¿Qué tipo de historia es?'), findsOneWidget);
+    await _pulsar(tester, 'Seguir');
+    for (final cosa in Cosa.todas) {
+      expect(find.text(cosa.nombre), findsOneWidget);
+    }
+    await _pulsar(tester, 'Seguir');
+    expect(find.text('Elige una cosa.'), findsOneWidget);
+    await _pulsar(tester, 'Barco');
+    expect(find.text('Elige una cosa.'), findsNothing);
+    expect(tester.getSemantics(find.text('Barco')), isSemantics(isSelected: true, isButton: true));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((await Borrador.cargar())!.cosa, 'barco');
     semantica.dispose();
+  });
+
+  testWidgets('cuándo pasó: década, año escrito o no me acuerdo', (tester) async {
+    await _asistente(tester);
+    await _marcarSitio(tester);
+    await tester.enterText(find.byType(TextField).last, 'La fuente');
+    await _pulsar(tester, 'Seguir');
+    await _pulsar(tester, 'Pan');
+    await _pulsar(tester, 'Seguir');
+    bool elegida(String t) => tester.widget<PlacaPulsable>(find.widgetWithText(PlacaPulsable, t)).seleccionado!;
+    expect(elegida('No me acuerdo'), isTrue);
+    await tester.enterText(find.byType(TextField), '1968');
+    await tester.pumpAndSettle();
+    expect(elegida('Años 60'), isTrue);
+    expect(elegida('No me acuerdo'), isFalse);
+    await tester.enterText(find.byType(TextField), 'hace mucho');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No entendemos esa fecha'), findsOneWidget);
+    await _pulsar(tester, 'No me acuerdo');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
   });
 
   testWidgets('si pasa el filtro se publica sola y lo dice', (tester) async {
@@ -607,8 +650,8 @@ void main() {
       ..epoca = 'Años 50'
       ..narrador = 'Carmen'
       ..parentesco = 'abuela'
-      ..tipo = 'anecdota'
-      ..paso = 2;
+      ..cosa = 'pan'
+      ..paso = 4;
     await _asistente(tester, borrador: aMedias, clave: clave);
     expect(find.text('La noche que se heló'), findsOneWidget);
     expect(find.text('Aquel invierno se heló la fuente.'), findsOneWidget);
@@ -633,14 +676,13 @@ void main() {
     await clave.currentState!.empezarEn(const LatLng(40.3, -3.6), 'El lavadero');
     await tester.pumpAndSettle();
     expect(find.text('El lavadero'), findsOneWidget);
-    await _pulsar(tester, 'Siguiente: historia');
+    await _aLaHistoria(tester);
     expect(find.text('La noche que se heló la fuente'), findsNothing);
     await _pulsar(tester, 'Escribir');
     await tester.enterText(find.byType(TextField).at(0), 'Allí se lavaba.');
     await tester.enterText(find.byType(TextField).at(1), 'El lavadero viejo');
-    await _pulsar(tester, 'Anécdota');
-    await _pulsar(tester, 'Siguiente: quién la cuenta');
-    await _pulsar(tester, 'Siguiente: permiso');
+    await _pulsar(tester, 'Seguir');
+    await _pulsar(tester, 'Seguir');
     await _pulsar(tester, 'Quien la cuenta');
     await _pulsar(tester, 'Quien la cuenta me ha dado permiso para publicarla');
     await _pulsar(tester, 'Guardar la historia');

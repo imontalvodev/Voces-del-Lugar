@@ -3,74 +3,7 @@ import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:voces/story_format.dart';
-import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
-import 'package:voces/ui/placa.dart';
-
-IconData iconoTipo(String categoria) => TipoVisual.de(categoria).icono;
-
-/// Chip para elegir o filtrar el tipo de historia. Con [categoria] nula es «Todas».
-class ChipTipo extends StatelessWidget {
-  const ChipTipo({super.key, required this.categoria, required this.elegido, required this.onPressed});
-
-  final String? categoria;
-  final bool elegido;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = VdlColors.of(context);
-    final color = elegido ? c.superficie : c.tinta;
-    final icono = elegido ? LucideIcons.check : (categoria == null ? null : iconoTipo(categoria!));
-    final colorIcono = elegido || categoria == null
-        ? color
-        : TipoVisual.de(categoria!).texto(Theme.of(context).brightness);
-    return PlacaPulsable(
-      onPressed: onPressed,
-      seleccionado: elegido,
-      color: elegido ? c.tinta : c.superficie,
-      borde: elegido ? c.tinta : c.borde,
-      anchoBorde: 1.5,
-      radio: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icono != null) ...[Icon(icono, size: 18, color: colorIcono), const SizedBox(width: 8)],
-          Text(
-            categoria == null ? 'Todas' : categoryLabel(categoria!),
-            style: Theme.of(context).textTheme.bodySmall!
-                .copyWith(color: color, height: 1.2, fontWeight: elegido ? FontWeight.w800 : FontWeight.w600),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Tipo de historia: icono y nombre.
-class EtiquetaTipo extends StatelessWidget {
-  const EtiquetaTipo(this.categoria, {super.key, this.color});
-
-  final String categoria;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final tinta = color ?? DefaultTextStyle.of(context).style.color;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(iconoTipo(categoria), size: 17, color: tinta),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(categoryLabel(categoria), style: Theme.of(context).textTheme.bodySmall!.copyWith(color: tinta)),
-        ),
-      ],
-    );
-  }
-}
 
 enum EstadoSello {
   enRevision('En revisión', LucideIcons.hourglass, discontinuo: true),

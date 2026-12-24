@@ -3,9 +3,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/api.dart';
 import 'package:voces/story_format.dart';
 import 'package:voces/story_format.dart' as formato show contadaPor;
-import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
+import 'package:voces/ui/cosas.dart';
 import 'package:voces/ui/placa.dart';
 import 'package:voces/ui/sello.dart';
 
@@ -16,7 +16,7 @@ class FichaHistoria extends StatelessWidget {
     super.key,
     required this.titulo,
     required this.lugar,
-    required this.categoria,
+    required this.cosa,
     required this.contadaPor,
     required this.onTap,
     this.pueblo,
@@ -43,7 +43,7 @@ class FichaHistoria extends StatelessWidget {
       key: key,
       titulo: h.title,
       lugar: h.placeName,
-      categoria: h.category,
+      cosa: h.symbol,
       epoca: decadeLabel(h.decade),
       contadaPor: formato.contadaPor(h.narratorName, h.narratorRelation, deceased: h.narratorDeceased),
       duracionAudio: h.hasAudio ? (duracionCorta(h.segundosAudio) ?? '') : null,
@@ -58,7 +58,7 @@ class FichaHistoria extends StatelessWidget {
   final String titulo;
   final String lugar;
   final String? pueblo;
-  final String categoria;
+  final String cosa;
   final String? epoca;
 
   /// «Carmen Ruiz, abuela», sin el «Contada por».
@@ -80,7 +80,7 @@ class FichaHistoria extends StatelessWidget {
     titulo,
     if (sello != null) sello!.nombre,
     _sitio,
-    [categoryLabel(categoria), ?epoca].join(', '),
+    ?epoca,
     'Contada por $contadaPor',
     duracionAudio == null ? 'Texto' : (duracionAudio!.isEmpty ? 'Audio' : 'Audio, $duracionAudio'),
   ].join('. ');
@@ -90,7 +90,6 @@ class FichaHistoria extends StatelessWidget {
     final c = VdlColors.of(context);
     final texto = Theme.of(context).textTheme;
     final apoyo = texto.bodySmall!.copyWith(color: c.piedra);
-    final tipo = TipoVisual.de(categoria);
     final datos = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -101,43 +100,31 @@ class FichaHistoria extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         if (!compacta || conSitio) Text(_sitio, style: apoyo.copyWith(fontWeight: FontWeight.w700)),
+        Text([?epoca, contadaPor].join('. '), style: apoyo),
+        const SizedBox(height: 2),
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Icon(tipo.icono, size: 16, color: tipo.texto(Theme.of(context).brightness)),
-            ),
+            Icon(duracionAudio == null ? LucideIcons.fileText : LucideIcons.play, size: 16, color: c.acento),
             const SizedBox(width: 6),
-            Expanded(child: Text([?epoca, contadaPor].join(' · '), style: apoyo)),
+            Flexible(
+              child: Text(
+                duracionAudio == null ? 'Texto' : (duracionAudio!.isEmpty ? 'Audio' : duracionAudio!),
+                style: apoyo.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
           ],
         ),
       ],
     );
-    final audio = duracionAudio;
     final contenido = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            DibujoCosa(cosa, lado: 48),
+            const SizedBox(width: 14),
             Expanded(child: datos),
-            const SizedBox(width: 12),
-            if (audio == null)
-              Text('Texto', style: apoyo)
-            else
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    key: const Key('ficha-play'),
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(color: c.filete, shape: BoxShape.circle),
-                    child: Icon(LucideIcons.play, size: 22, color: c.tinta),
-                  ),
-                  if (audio.isNotEmpty) ...[const SizedBox(height: 4), Text(audio, style: apoyo)],
-                ],
-              ),
           ],
         ),
         ?extra,
@@ -149,7 +136,7 @@ class FichaHistoria extends StatelessWidget {
       hunde: false,
       etiqueta: _leida,
       color: compacta ? null : c.superficie,
-      radio: compacta ? 0 : 18,
+      radio: compacta ? 0 : 16,
       sombra: compacta ? null : sombraPlaca(c),
       padding: compacta ? EdgeInsets.zero : const EdgeInsets.all(16),
       alineacion: Alignment.topLeft,

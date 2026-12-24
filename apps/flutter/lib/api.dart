@@ -118,7 +118,7 @@ class StoryPin {
     required this.license,
     required this.status,
     this.reviewReason,
-    required this.category,
+    this.symbol = 'libro',
     required this.placeId,
     required this.placeName,
     required this.point,
@@ -148,7 +148,9 @@ class StoryPin {
   /// Por qué sigue en revisión (`awaiting_media`, `link`, `contact`,
   /// `language`, `many`, `unpublished`), o nada.
   final String? reviewReason;
-  final String category;
+
+  /// La cosa con la que se ve en el mapa: una clave de `Cosa`.
+  final String symbol;
   final String placeId;
   final String placeName;
   final LatLng point;
@@ -206,7 +208,7 @@ class StoryPin {
       license: json['license'] as String,
       status: json['status'] as String,
       reviewReason: json['review_reason'] as String?,
-      category: json['category'] as String? ?? 'anecdota',
+      symbol: json['symbol'] as String? ?? 'libro',
       placeId: place['id'] as String,
       placeName: place['name'] as String,
       point: LatLng((place['latitude'] as num).toDouble(), (place['longitude'] as num).toDouble()),
@@ -566,7 +568,7 @@ class VocesApi {
     required String license,
     required String placeName,
     required LatLng point,
-    String category = 'anecdota',
+    String symbol = 'libro',
     int? decade,
     bool approximate = false,
     String? consentBy,
@@ -584,7 +586,7 @@ class VocesApi {
           'narrator_consent': true,
           'narrator_deceased': deceased,
           'license': license,
-          'category': category,
+          'symbol': symbol,
           'consent_by': ?consentBy,
           'place': {
             'name': placeName,
