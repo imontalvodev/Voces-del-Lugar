@@ -316,7 +316,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), 'Lav');
     await tester.pump();
-    expect(find.text('Buscando lugares…'), findsOneWidget);
+    expect(find.text('Buscando…'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(find.text('Lavapiés'), findsOneWidget);

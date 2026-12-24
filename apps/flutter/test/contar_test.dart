@@ -47,6 +47,8 @@ Future<_Llamadas> _asistente(
   final llamadas = _Llamadas();
   final api = VocesApi(
     client: MockClient((request) async {
+      // Las personas ya conocidas se piden aparte, al llegar al paso 3.
+      if (request.url.path.endsWith('/people/known')) return http.Response('[]', 200);
       llamadas.peticiones.add(request);
       final propia = await responder?.call(request);
       if (propia != null) return propia;

@@ -3,17 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:voces/api.dart';
+import 'package:voces/story_format.dart';
+import 'package:voces/theme/tipos.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/theme/vdl_theme.dart';
 import 'package:voces/ui/placa.dart';
 
 /// Buscador de pueblos, barrios y calles: busca mientras se escribe (desde
-/// tres letras) y enseña los lugares encontrados debajo.
+/// tres letras) y enseña los lugares encontrados debajo. Con [onHistoria]
+/// busca además historias (desde dos letras) y las enseña aparte.
 class BuscadorLugares extends StatefulWidget {
-  const BuscadorLugares({super.key, required this.api, required this.onLugar, this.alFinal});
+  const BuscadorLugares({super.key, required this.api, required this.onLugar, this.onHistoria, this.alFinal});
 
   final VocesApi api;
   final ValueChanged<PlaceHit> onLugar;
+  final ValueChanged<StoryPin>? onHistoria;
 
   /// Lo que va dentro de la píldora, a la derecha.
   final Widget? alFinal;
@@ -26,8 +30,13 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
   final _texto = TextEditingController();
   final _foco = FocusNode();
   Timer? _espera;
+  Timer? _esperaHistorias;
   List<PlaceHit> _lugares = [];
+  List<StoryPin> _historias = [];
   bool _buscando = false;
+  bool _buscandoHistorias = false;
+  bool _falloHistorias = false;
+  bool _abierta = false;
   String? _aviso;
   int _ticket = 0;
 
@@ -40,6 +49,7 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
   @override
   void dispose() {
     _espera?.cancel();
+    _esperaHistorias?.cancel();
     _texto.dispose();
     _foco.dispose();
     super.dispose();
@@ -51,6 +61,7 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
     _espera?.cancel();
     final consulta = valor.trim();
     final ticket = ++_ticket;
+    if (widget.onHistoria != null) _cambioHistorias(consulta, ticket);
     if (consulta.length < 3) {
       setState(() {
         _lugares = [];
@@ -82,6 +93,34 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
     });
   }
 
+  void _cambioHistorias(String consulta, int ticket) {
+    _esperaHistorias?.cancel();
+    final buscar = consulta.length >= 2;
+    setState(() {
+      _lugares = [];
+      _historias = [];
+      _abierta = buscar;
+      _buscandoHistorias = buscar;
+      _falloHistorias = false;
+    });
+    if (!buscar) return;
+    _esperaHistorias = Timer(const Duration(milliseconds: 250), () async {
+      var encontradas = <StoryPin>[];
+      var fallo = false;
+      try {
+        encontradas = await widget.api.searchStories(consulta);
+      } catch (_) {
+        fallo = true;
+      }
+      if (!mounted || ticket != _ticket) return;
+      setState(() {
+        _historias = encontradas.take(5).toList();
+        _buscandoHistorias = false;
+        _falloHistorias = fallo;
+      });
+    });
+  }
+
   void _borrar() {
     _texto.clear();
     _cambio('');
@@ -89,15 +128,104 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
   }
 
   void _elegir(PlaceHit lugar) {
+    _cerrar(lugar.name);
+    widget.onLugar(lugar);
+  }
+
+  void _elegirHistoria(StoryPin historia) {
+    _cerrar(historia.title);
+    widget.onHistoria!(historia);
+  }
+
+  void _cerrar(String texto) {
     _ticket++;
-    _texto.text = lugar.name;
+    _espera?.cancel();
+    _esperaHistorias?.cancel();
+    _texto.text = texto;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _lugares = [];
+      _historias = [];
       _buscando = false;
+      _buscandoHistorias = false;
+      _falloHistorias = false;
+      _abierta = false;
       _aviso = null;
     });
-    widget.onLugar(lugar);
+  }
+
+  Widget _fila({
+    required bool primera,
+    required bool destacada,
+    required VoidCallback onPressed,
+    required Widget child,
+  }) {
+    final c = VdlColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: destacada ? c.acentoVelo : null,
+        border: primera ? null : Border(top: BorderSide(color: c.filete, width: 1.5)),
+      ),
+      child: PlacaPulsable(
+        onPressed: onPressed,
+        hunde: false,
+        radio: 0,
+        minimo: const Size(48, 60),
+        alineacion: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _cabecera(String texto) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+    child: Semantics(
+      header: true,
+      child: Text(
+        texto,
+        style: Theme.of(context).textTheme.bodySmall!
+            .copyWith(fontWeight: FontWeight.w800, color: VdlColors.of(context).piedra),
+      ),
+    ),
+  );
+
+  Widget _filaHistoria(int i, StoryPin historia) {
+    final c = VdlColors.of(context);
+    final letra = Theme.of(context).textTheme;
+    final apoyo = letra.bodySmall!.copyWith(color: c.piedra);
+    return _fila(
+      primera: i == 0,
+      destacada: i == 0 && !_buscando && _lugares.isEmpty,
+      onPressed: () => _elegirHistoria(historia),
+      child: Row(
+        children: [
+          Icon(
+            TipoVisual.de(historia.category).icono,
+            size: 22,
+            color: TipoVisual.de(historia.category).texto(Theme.of(context).brightness),
+            semanticLabel: categoryLabel(historia.category),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(historia.title, style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800)),
+                Text(historia.placeName, style: apoyo),
+                Text(
+                  [
+                    ?decadeLabel(historia.decade),
+                    contadaPor(historia.narratorName, historia.narratorRelation, deceased: historia.narratorDeceased),
+                  ].join(' · '),
+                  style: apoyo,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -126,14 +254,18 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
           const SizedBox(width: 10),
           Expanded(
             child: Semantics(
-              label: 'Buscar un pueblo, barrio o calle',
+              label: widget.onHistoria == null ? 'Buscar un pueblo, barrio o calle' : 'Buscar un sitio o una historia',
               textField: true,
               child: TextField(
                 controller: _texto,
                 focusNode: _foco,
                 onChanged: _cambio,
                 onSubmitted: (_) {
-                  if (_lugares.isNotEmpty) _elegir(_lugares.first);
+                  if (_lugares.isNotEmpty) {
+                    _elegir(_lugares.first);
+                  } else if (!_buscando && _historias.isNotEmpty) {
+                    _elegirHistoria(_historias.first);
+                  }
                 },
                 textInputAction: TextInputAction.search,
                 cursorColor: c.acentoHondo,
@@ -148,7 +280,7 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
                   // La etiqueta ya la pone el Semantics de arriba: la pista solo se ve.
                   hint: ExcludeSemantics(
                     child: Text(
-                      'Busca un pueblo, barrio o calle',
+                      widget.onHistoria == null ? 'Busca un pueblo, barrio o calle' : 'Busca un sitio o una historia',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: estilo.copyWith(color: c.piedra),
@@ -173,8 +305,21 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
         ],
       ),
     );
-    final hayCaja = _buscando || _lugares.isNotEmpty || _aviso != null;
-    final mensaje = _buscando ? 'Buscando lugares…' : _aviso;
+    final conHistorias = widget.onHistoria != null;
+    final String? mensaje;
+    if (!conHistorias) {
+      mensaje = _buscando ? 'Buscando lugares…' : _aviso;
+    } else if (_historias.isNotEmpty || _lugares.isNotEmpty) {
+      mensaje = null;
+    } else if (_buscando || _buscandoHistorias) {
+      mensaje = 'Buscando…';
+    } else {
+      // Un aviso de sitios con la lista vacía puede ser «no hay» o un fallo.
+      final fallo = _falloHistorias || (_aviso?.startsWith('No se pudo') ?? false);
+      mensaje = fallo ? 'No se pudo buscar. Revisa la conexión.' : 'No encontramos nada con eso.';
+    }
+    // Al elegir se rellena el campo: la caja no debe volver a salir.
+    final hayCaja = _lugares.isNotEmpty || _historias.isNotEmpty || (mensaje != null && (!conHistorias || _abierta));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -196,7 +341,7 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
                 borderRadius: BorderRadius.circular(20),
                 child: Semantics(
                   container: true,
-                  label: 'Lugares encontrados',
+                  label: conHistorias ? 'Resultados de la búsqueda' : 'Lugares encontrados',
                   child: SingleChildScrollView(
                     child: mensaje != null
                         ? Padding(
@@ -212,36 +357,35 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (_historias.isNotEmpty) _cabecera('Historias'),
+                              for (final (i, historia) in _historias.indexed) _filaHistoria(i, historia),
+                              if (conHistorias && (_lugares.isNotEmpty || _buscando)) _cabecera('Sitios'),
+                              if (conHistorias && _buscando)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                                  child: Text('Buscando lugares…', style: letra.bodySmall!.copyWith(color: c.piedra)),
+                                ),
                               for (final (i, lugar) in _lugares.indexed)
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: i == 0 ? c.acentoVelo : null,
-                                    border: i == 0 ? null : Border(top: BorderSide(color: c.filete, width: 1.5)),
-                                  ),
-                                  child: PlacaPulsable(
-                                    onPressed: () => _elegir(lugar),
-                                    hunde: false,
-                                    radio: 0,
-                                    minimo: const Size(48, 60),
-                                    alineacion: Alignment.centerLeft,
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
+                                _fila(
+                                  primera: i == 0,
+                                  destacada: i == 0,
+                                  onPressed: () => _elegir(lugar),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        lugar.name,
+                                        style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+                                      ),
+                                      if (lugar.context.isNotEmpty || lugar.kindLabel.isNotEmpty)
                                         Text(
-                                          lugar.name,
-                                          style: letra.bodyMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+                                          [
+                                            if (lugar.kindLabel.isNotEmpty) lugar.kindLabel,
+                                            if (lugar.context.isNotEmpty) lugar.context,
+                                          ].join(' · '),
+                                          style: letra.bodySmall!.copyWith(color: c.piedra),
                                         ),
-                                        if (lugar.context.isNotEmpty || lugar.kindLabel.isNotEmpty)
-                                          Text(
-                                            [
-                                              if (lugar.kindLabel.isNotEmpty) lugar.kindLabel,
-                                              if (lugar.context.isNotEmpty) lugar.context,
-                                            ].join(' · '),
-                                            style: letra.bodySmall!.copyWith(color: c.piedra),
-                                          ),
-                                      ],
-                                    ),
+                                    ],
                                   ),
                                 ),
                             ],

@@ -17,6 +17,7 @@ import 'package:voces/ui/campos.dart';
 import 'package:voces/ui/chinchetas.dart';
 import 'package:voces/ui/denunciar.dart';
 import 'package:voces/ui/fondo_mapa.dart';
+import 'package:voces/ui/galeria.dart';
 import 'package:voces/ui/pagina.dart';
 import 'package:voces/ui/pedir_avisos.dart';
 import 'package:voces/ui/placa.dart';
@@ -150,6 +151,12 @@ class _StoryPageState extends State<StoryPage> {
     }
   }
 
+  Future<void> _quitarFoto(Foto foto) => _intentar((api) async {
+    await api.deletePhoto(foto.id);
+    final fresh = await api.story(_story.id);
+    if (mounted) setState(() => _story = fresh);
+  });
+
   Future<void> _publicar() async {
     if (!await confirmarPublicar(context, _story)) return;
     await _run((api) => api.publish(_story.id), 'Publicada. Ya está en el mapa.');
@@ -259,6 +266,8 @@ class _StoryPageState extends State<StoryPage> {
       onRestaurar: _restaurar,
       onBorrar: esAutor || _api?.account?.role == 'admin' ? _borrar : null,
       onDenunciar: !esAutor && _story.published ? _denunciar : null,
+      cabeceras: _api?.cabecerasMedios ?? const {},
+      onQuitarFoto: esAutor || _api?.account?.role == 'admin' ? _quitarFoto : null,
       escuchar: widget.escuchar,
       onCopiar: _copiar,
       onVigilar: (AvisosPush.instancia?.disponible ?? false) ? _vigilar : null,
@@ -511,8 +520,12 @@ class _Ficha extends StatelessWidget {
     required this.onRestaurar,
     this.onBorrar,
     this.onDenunciar,
+    required this.cabeceras,
+    this.onQuitarFoto,
   });
 
+  final Map<String, String> cabeceras;
+  final Future<void> Function(Foto)? onQuitarFoto;
   final bool esAutor;
   final bool busy;
   final VoidCallback onRetirar;
@@ -578,6 +591,14 @@ class _Ficha extends StatelessWidget {
           '${autor.isEmpty ? '' : ' Lo guardó $autor.'}',
           style: secundario,
         ),
+        if (story.personId case final persona? when (story.narratorName?.trim() ?? '').isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: EnlaceDiscreto(
+              etiqueta: 'Más historias de ${story.narratorName!.trim()}',
+              onPressed: () => abrirPersona(context, persona),
+            ),
+          ),
         const SizedBox(height: 10),
         Align(
           alignment: Alignment.centerLeft,
@@ -586,6 +607,10 @@ class _Ficha extends StatelessWidget {
         if (story.hasAudio) ...[
           const SizedBox(height: 18),
           Reproductor(url: story.mediaUrls.first, titulo: story.title, narrador: narrador, empezar: escuchar),
+        ],
+        if (story.fotos.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Galeria(fotos: story.fotos, titulo: story.title, cabeceras: cabeceras, onQuitar: onQuitarFoto),
         ],
         if (parrafos.isNotEmpty) ...[
           const SizedBox(height: 20),

@@ -29,6 +29,7 @@ class Borrador {
     this.audioSegundos,
     this.aproximado = false,
     this.permisoDe,
+    this.fotos = const [],
   }) : id = id ?? _nuevoId();
 
   /// Identificador (uuid v4) con el que se guarda la historia, el mismo en cada reintento.
@@ -70,16 +71,24 @@ class Borrador {
   /// Quién da el permiso: «self», «narrator» o «family».
   String? permisoDe;
 
+  List<({String id, String? ruta})> fotos;
+
   static const _clave = 'borrador_contar';
 
   bool get vacio =>
-      lat == null && sitio.trim().isEmpty && titulo.trim().isEmpty && texto.trim().isEmpty && audioRuta == null;
+      lat == null &&
+      sitio.trim().isEmpty &&
+      titulo.trim().isEmpty &&
+      texto.trim().isEmpty &&
+      audioRuta == null &&
+      fotos.isEmpty;
 
   /// Como mucho tiene el sitio: no hay historia a medias por la que preguntar.
   bool get sinContar =>
       [titulo, texto, epoca, narrador, parentesco].every((t) => t.trim().isEmpty) &&
       audioRuta == null &&
-      audioSegundos == null;
+      audioSegundos == null &&
+      fotos.isEmpty;
 
   LatLng? get _puntoGuardado {
     if (lat == null || lng == null) return null;
@@ -107,6 +116,9 @@ class Borrador {
     'audioSegundos': audioSegundos,
     'aproximado': aproximado,
     'permisoDe': permisoDe,
+    'fotos': [
+      for (final f in fotos) {'id': f.id, 'ruta': f.ruta},
+    ],
   };
 
   factory Borrador.fromJson(Map<String, dynamic> j) => Borrador(
@@ -129,6 +141,10 @@ class Borrador {
     audioSegundos: j['audioSegundos'] as int?,
     aproximado: j['aproximado'] as bool? ?? false,
     permisoDe: j['permisoDe'] as String?,
+    fotos: [
+      for (final f in j['fotos'] as List<dynamic>? ?? [])
+        (id: (f as Map<String, dynamic>)['id'] as String, ruta: f['ruta'] as String?),
+    ],
   );
 
   static Future<Borrador?> cargar() async {

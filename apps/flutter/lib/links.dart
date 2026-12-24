@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:voces/api.dart';
 import 'package:voces/pages/legal_page.dart';
+import 'package:voces/pages/persona_page.dart';
 import 'package:voces/pages/story_page.dart';
 import 'package:voces/ui/estados.dart';
 import 'package:voces/ui/pagina.dart';
@@ -30,6 +31,24 @@ Route<void> storyRoute(StoryPin story, {bool escuchar = false}) {
   );
 }
 
+String personaPath(String id) => '/persona/$id';
+
+String? personaIdFromPath(String? path) {
+  final match = RegExp(r'^/persona/([^/]+)$').firstMatch(path ?? '');
+  return match?.group(1);
+}
+
+Route<void> _personaRoute(String id) {
+  return MaterialPageRoute<void>(
+    settings: RouteSettings(name: personaPath(id)),
+    builder: (_) => PersonaPage(id: id),
+  );
+}
+
+Future<void> abrirPersona(BuildContext context, String id) {
+  return Navigator.of(context, rootNavigator: true).push(_personaRoute(id));
+}
+
 Future<void> abrirLegal(BuildContext context, String ruta) {
   return Navigator.of(context, rootNavigator: true).pushNamed(ruta);
 }
@@ -42,6 +61,8 @@ Route<void>? vocesRoute(RouteSettings settings) {
     _ => null,
   };
   if (legal != null) return MaterialPageRoute<void>(settings: settings, builder: (_) => legal);
+  final persona = personaIdFromPath(settings.name);
+  if (persona != null) return _personaRoute(persona);
   final id = storyIdFromPath(settings.name);
   if (id == null) return null;
   return MaterialPageRoute<void>(

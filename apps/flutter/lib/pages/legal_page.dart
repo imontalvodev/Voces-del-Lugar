@@ -58,7 +58,8 @@ List<_Apartado> _privacidad() => [
     titulo: 'Qué guardamos',
     parrafos: [
       'De tu cuenta: el correo, el nombre y una huella de la contraseña, nunca la contraseña.',
-      'De lo que cuentas: las historias, los audios y los nombres de las personas que aparecen en ellas.',
+      'De lo que cuentas: las historias, los audios, las fotos y los nombres de las personas que aparecen en ellas.',
+      'De cada foto quitamos lo que lleva escondido, como el sitio y la hora en que se hizo.',
       'Del lugar: el sitio que eliges, ya sea el punto exacto o una zona de unos 800 metros. '
           'Si eliges la zona, el punto exacto no se guarda.',
       'Si activas los avisos: tus dispositivos y los lugares de los que quieres saber.',
@@ -77,6 +78,7 @@ List<_Apartado> _privacidad() => [
     titulo: 'Lo que se publica',
     parrafos: [
       'Las historias publicadas las puede ver cualquiera, con la licencia abierta que se haya elegido.',
+      'Las historias que una misma cuenta sube de la misma persona se ven juntas en la página de esa persona.',
       'Si otras personas ya han copiado una historia, esas copias no se pueden recuperar.',
     ],
   ),
@@ -122,6 +124,7 @@ List<_Apartado> _condiciones() => [
     titulo: 'Cuenta solo lo que puedas contar',
     parrafos: [
       'Publica una historia solo si tienes permiso para contarla.',
+      'Sube solo fotos tuyas o que te hayan dejado usar, y con permiso de quien sale en ellas.',
       'Para usar Voces del Lugar hay que tener al menos 14 años.',
     ],
   ),
@@ -141,6 +144,7 @@ List<_Apartado> _condiciones() => [
     parrafos: [
       'Unas reglas automáticas pueden retener u ocultar una historia. Una historia se oculta con tres avisos '
           'desde conexiones distintas, o con una sola petición de la familia hecha con una cuenta.',
+      'Si la historia tiene fotos, también basta un aviso hecho con una cuenta por insultos o datos privados.',
       'Si la historia es tuya, puedes pedir que la revisemos escribiendo a: ${_dato(_contacto)}',
     ],
   ),

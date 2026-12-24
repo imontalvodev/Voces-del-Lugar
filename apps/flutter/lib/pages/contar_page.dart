@@ -24,6 +24,7 @@ import 'package:voces/ui/avisos.dart';
 import 'package:voces/ui/buscador.dart';
 import 'package:voces/ui/campos.dart';
 import 'package:voces/ui/ficha.dart';
+import 'package:voces/ui/fotos.dart';
 import 'package:voces/ui/fondo_mapa.dart';
 import 'package:voces/ui/grabador.dart';
 import 'package:voces/ui/pagina.dart';
@@ -76,6 +77,10 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   Grabacion? _grabacion;
   final _grabador = GlobalKey<GrabadorState>();
   PlatformFile? _archivo;
+  List<FotoElegida> _fotos = const [];
+  final _fotosSubidas = <String>{};
+  List<PersonaConocida> _conocidas = const [];
+  String? _conocidasDe;
   bool _intentoSitio = false;
   bool _intentoHistoria = false;
   bool _intentoGuardar = false;
@@ -112,7 +117,68 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       c.addListener(_anotar);
     }
     _recuperado = _recuperar();
+    unawaited(_recuperado.then((_) => _recuperarPerdidas()));
     Borrador.olvidos.addListener(_olvidar);
+  }
+
+  Future<void> _recuperarPerdidas() async {
+    if (!mounted) return;
+    final id = _b.id;
+    final perdidas = await recuperarFotosPerdidas();
+    if (perdidas.isEmpty) return;
+    if (!mounted || _b.id != id) return borrarFotos(perdidas);
+    final caben = maxFotos - _fotos.length;
+    unawaited(borrarFotos(perdidas.skip(caben)));
+    _ponerFotos([..._fotos, ...perdidas.take(caben)]);
+  }
+
+  /// Las que siguen en el dispositivo; en la web solo están en memoria.
+  Future<List<FotoElegida>> _presentes(List<FotoElegida> fotos) async {
+    final quedan = <FotoElegida>[];
+    for (final foto in fotos) {
+      if (foto.bytes == null) {
+        if (kIsWeb || foto.ruta == null) continue;
+        try {
+          await XFile(foto.ruta!).length();
+        } catch (_) {
+          continue;
+        }
+      }
+      quedan.add(foto);
+    }
+    return quedan;
+  }
+
+  void _ponerFotos(List<FotoElegida> fotos) => _cambiar(() {
+    _fotos = fotos;
+    _b.fotos = [for (final f in fotos) (id: f.id, ruta: f.ruta)];
+  });
+
+  void _pedirConocidas() {
+    final cuenta = widget.api.account?.id;
+    if (cuenta == null || cuenta == _conocidasDe) return;
+    _conocidasDe = cuenta;
+    _conocidas = const [];
+    unawaited(
+      widget.api.knownPeople().then((personas) {
+        if (mounted && _conocidasDe == cuenta) setState(() => _conocidas = personas);
+      }, onError: (_) {}),
+    );
+  }
+
+  void _marcarFallecido(bool fallecido) => _cambiar(() {
+    _b.fallecido = fallecido;
+    if (fallecido) {
+      _darPermiso('family');
+    } else if (_b.permisoDe == 'family') {
+      _darPermiso(null);
+    }
+  });
+
+  void _elegirPersona(PersonaConocida persona) {
+    _narrador.text = persona.nombre;
+    _parentesco.text = persona.parentesco ?? '';
+    _marcarFallecido(persona.fallecido);
   }
 
   @override
@@ -151,6 +217,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       perdido = true;
       if (b.modo == 'grabar' && b.paso > 2) b.paso = 2;
     }
+    final fotos = await _presentes([for (final f in b.fotos) FotoElegida(id: f.id, ruta: f.ruta)]);
+    b.fotos = [for (final f in fotos) (id: f.id, ruta: f.ruta)];
     if (!mounted) return;
     if (b.permisoDe == null) {
       b.permiso = false;
@@ -169,7 +237,9 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       _paso = b.paso;
       _grabacion = grabacion;
       _audioPerdido = perdido;
+      _fotos = fotos;
     });
+    if (_paso == 3) _pedirConocidas();
     final punto = _punto;
     if (punto != null) _centrar(punto);
   }
@@ -259,6 +329,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     await _grabador.currentState?.terminarSiGraba();
     if (!mounted) return;
     _cambiar(() => _paso = paso);
+    if (paso == 3) _pedirConocidas();
     if (_desplazamiento.hasClients) _desplazamiento.jumpTo(0);
   }
 
@@ -327,9 +398,14 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     final ruta = _grabacion?.ruta;
     await Borrador.borrar();
     unawaited(borrarGrabacion(ruta));
+    unawaited(borrarFotos(_fotos));
     if (!mounted) return;
     setState(() {
       _b = Borrador();
+      _fotos = const [];
+      _fotosSubidas.clear();
+      _conocidas = const [];
+      _conocidasDe = null;
       _paso = 1;
       _grabacion = null;
       _archivo = null;
@@ -379,7 +455,9 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         _cambiar(() => _archivo = null);
       }
     }
+    final fotos = await _presentes(_fotos);
     if (!mounted) return false;
+    if (fotos.length != _fotos.length) _ponerFotos(fotos);
     if (!_sitioListo) {
       setState(() => _intentoSitio = true);
       await _irA(1);
@@ -411,6 +489,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     final b = _b;
     final grabacion = _grabacion;
     final archivo = _archivo;
+    final fotos = _fotos;
     bool otroBorrador() => !mounted || _b.id != b.id;
     try {
       final titulo = _titulo.text.trim();
@@ -456,6 +535,33 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         if (otroBorrador()) return;
         _subido = audio;
       }
+      // Una foto de un intento anterior que se ha quitado no puede quedarse arriba.
+      final sobran = creada.fotos.map((f) => f.id).toSet().difference({for (final f in fotos) f.id});
+      for (final id in {
+        ...sobran,
+        ..._fotosSubidas.difference({for (final f in fotos) f.id}),
+      }) {
+        try {
+          await widget.api.deletePhoto(id);
+        } on ApiException catch (e) {
+          if (e.status != 404) rethrow;
+        }
+        if (otroBorrador()) return;
+        _fotosSubidas.remove(id);
+      }
+      for (final (i, foto) in fotos.indexed) {
+        if (_fotosSubidas.contains(foto.id) || creada.fotos.any((f) => f.id == foto.id)) continue;
+        final bytes = await foto.leer();
+        if (otroBorrador()) return;
+        try {
+          creada = await widget.api.putPhoto(creada.id, foto.id, bytes);
+        } on ApiException catch (e) {
+          if (e.status != 413 && e.status != 422) rethrow;
+          throw ApiException('Foto ${i + 1}: ${e.message}', status: e.status);
+        }
+        if (otroBorrador()) return;
+        _fotosSubidas.add(foto.id);
+      }
       // Publicada con lo de un intento anterior: lo cambiado después no ha llegado.
       final cambiada =
           creada.title.trim() != titulo ||
@@ -479,7 +585,10 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       _guardado?.cancel();
       await Borrador.borrar();
       if (b.modo == 'grabar' && creada.hasAudio) unawaited(borrarGrabacion(grabacion?.ruta));
+      unawaited(borrarFotos(fotos));
       if (!mounted || otroBorrador()) return;
+      _fotos = const [];
+      b.fotos = const [];
       HapticFeedback.mediumImpact();
       setState(() {
         _creada = creada;
@@ -1104,6 +1213,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           controller: _epoca,
           maximo: 40,
         ),
+        const SizedBox(height: 18),
+        SelectorFotos(fotos: _fotos, onCambio: _ponerFotos),
       ],
     );
   }
@@ -1118,6 +1229,27 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         const TituloPantalla('¿Quién la cuenta?'),
         const Entradilla('La persona que vivió la historia o que la conoce.'),
         const SizedBox(height: 18),
+        if (_conocidas.isNotEmpty && widget.api.account?.id == _conocidasDe) ...[
+          Text(
+            'Otra historia de',
+            style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in _conocidas.take(6))
+                BotonPlaca(
+                  etiqueta: [p.nombre, ?p.parentesco].join(' · '),
+                  variante: VarianteBoton.secundario,
+                  tamano: TamanoBoton.medio,
+                  onPressed: () => _elegirPersona(p),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+        ],
         CampoTexto(
           etiqueta: 'Nombre',
           opcional: true,
@@ -1144,14 +1276,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
             marcada: _b.fallecido,
             etiqueta: 'Ya ha fallecido',
             descripcion: 'En ese caso, el permiso para publicarla lo da su familia.',
-            onChanged: (v) => _cambiar(() {
-              _b.fallecido = v;
-              if (v) {
-                _darPermiso('family');
-              } else if (_b.permisoDe == 'family') {
-                _darPermiso(null);
-              }
-            }),
+            onChanged: _marcarFallecido,
           ),
         ),
       ],

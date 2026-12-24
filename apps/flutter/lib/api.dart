@@ -58,6 +58,57 @@ class Account {
   bool get canModerate => role == 'admin' || role == 'curator';
 }
 
+class Foto {
+  Foto({required this.id, required this.url});
+
+  final String id;
+  final String url;
+}
+
+class Persona {
+  Persona({required this.id, required this.nombre, this.parentesco, this.fallecido = false, this.historias = const []});
+
+  final String id;
+  final String nombre;
+  final String? parentesco;
+  final bool fallecido;
+  final List<StoryPin> historias;
+
+  factory Persona.fromJson(Map<String, dynamic> json) => Persona(
+    id: json['id'] as String,
+    nombre: json['name'] as String,
+    parentesco: json['relation'] as String?,
+    fallecido: json['deceased'] as bool? ?? false,
+    historias: [
+      for (final row in json['stories'] as List<dynamic>? ?? []) StoryPin.fromJson(row as Map<String, dynamic>),
+    ],
+  );
+}
+
+class PersonaConocida {
+  PersonaConocida({
+    required this.id,
+    required this.nombre,
+    this.parentesco,
+    this.fallecido = false,
+    this.historias = 0,
+  });
+
+  final String id;
+  final String nombre;
+  final String? parentesco;
+  final bool fallecido;
+  final int historias;
+
+  factory PersonaConocida.fromJson(Map<String, dynamic> json) => PersonaConocida(
+    id: json['id'] as String,
+    nombre: json['name'] as String,
+    parentesco: json['relation'] as String?,
+    fallecido: json['deceased'] as bool? ?? false,
+    historias: json['stories'] as int? ?? 0,
+  );
+}
+
 class StoryPin {
   StoryPin({
     required this.id,
@@ -72,6 +123,8 @@ class StoryPin {
     required this.placeName,
     required this.point,
     required this.mediaUrls,
+    this.fotos = const [],
+    this.personId,
     this.authorId = '',
     this.narratorRelation,
     this.decade,
@@ -100,6 +153,8 @@ class StoryPin {
   final String placeName;
   final LatLng point;
   final List<String> mediaUrls;
+  final List<Foto> fotos;
+  final String? personId;
   final String authorId;
   final String? narratorRelation;
 
@@ -138,7 +193,11 @@ class StoryPin {
 
   factory StoryPin.fromJson(Map<String, dynamic> json) {
     final place = json['place'] as Map<String, dynamic>;
-    final media = (json['media'] as List<dynamic>? ?? []);
+    final media = (json['media'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    final audios = [
+      for (final item in media)
+        if ((item['media_type'] ?? 'audio') == 'audio') item,
+    ];
     return StoryPin(
       id: json['id'] as String,
       title: json['title'] as String,
@@ -151,14 +210,19 @@ class StoryPin {
       placeId: place['id'] as String,
       placeName: place['name'] as String,
       point: LatLng((place['latitude'] as num).toDouble(), (place['longitude'] as num).toDouble()),
-      mediaUrls: [for (final item in media) '$apiBase${(item as Map<String, dynamic>)['url']}'],
+      mediaUrls: [for (final item in audios) '$apiBase${item['url']}'],
+      fotos: [
+        for (final item in media)
+          if (item['media_type'] == 'photo') Foto(id: item['id'] as String, url: '$apiBase${item['url']}'),
+      ],
+      personId: json['person_id'] as String?,
       authorId: json['author_id'] as String? ?? '',
       narratorRelation: json['narrator_relation'] as String?,
       decade: json['decade_approx'] as int?,
       number: json['number'] as int?,
       authorName: json['author_name'] as String?,
       narratorDeceased: json['narrator_deceased'] as bool? ?? false,
-      audioSeconds: media.isEmpty ? null : (media.first as Map<String, dynamic>)['duration_seconds'] as int?,
+      audioSeconds: audios.isEmpty ? null : audios.first['duration_seconds'] as int?,
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
       approximate: place['approximate'] as bool? ?? false,
       consentBy: json['consent_by'] as String?,
@@ -451,6 +515,31 @@ class VocesApi {
     return distinctPlaces([for (final row in rows) PlaceHit.fromJson(row as Map<String, dynamic>)]);
   }
 
+  Future<List<StoryPin>> searchStories(String q) async {
+    final uri = Uri.parse('$apiBase/api/v1/stories/search').replace(queryParameters: {'q': q});
+    final response = await _limite(_http.get(uri, headers: account == null ? null : _auth));
+    _expect(response);
+    final rows = jsonDecode(response.body) as List<dynamic>;
+    return [for (final row in rows) StoryPin.fromJson(row as Map<String, dynamic>)];
+  }
+
+  Future<Persona> person(String id) async {
+    final response = await _limite(
+      _http.get(Uri.parse('$apiBase/api/v1/people/$id'), headers: account == null ? null : _auth),
+    );
+    _expect(response);
+    return Persona.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<List<PersonaConocida>> knownPeople() async {
+    final response = await _limite(_http.get(Uri.parse('$apiBase/api/v1/people/known'), headers: _auth));
+    _expect(response);
+    return [
+      for (final row in jsonDecode(response.body) as List<dynamic>)
+        PersonaConocida.fromJson(row as Map<String, dynamic>),
+    ];
+  }
+
   /// La ficha tal como está ahora: con sesión se ven también las propias en revisión.
   Future<StoryPin> story(String id) async {
     final response = await _limite(
@@ -523,6 +612,22 @@ class VocesApi {
     _expect(response);
     _touched();
     return StoryPin.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<StoryPin> putPhoto(String storyId, String fotoId, List<int> bytes) async {
+    final request = http.MultipartRequest('PUT', Uri.parse('$apiBase/api/v1/stories/$storyId/photos/$fotoId'));
+    request.headers.addAll(_auth);
+    request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'foto.jpg'));
+    final response = await _limite(_http.send(request).then(http.Response.fromStream), _limiteAudio);
+    _expect(response);
+    _touched();
+    return StoryPin.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<void> deletePhoto(String fotoId) async {
+    final response = await _limite(_http.delete(Uri.parse('$apiBase/api/v1/media/$fotoId'), headers: _auth));
+    _expect(response);
+    _touched();
   }
 
   Future<StoryPin> publish(String storyId) => _act(storyId, 'publish');
@@ -660,6 +765,8 @@ class VocesApi {
   }
 
   Map<String, String> get cabecerasAudio => account == null ? const {} : _auth;
+
+  Map<String, String> get cabecerasMedios => account == null ? const {} : _auth;
 
   Future<Uri> audioComoDatos(String url) async {
     final response = await _limite(_http.get(Uri.parse(url), headers: cabecerasAudio), _limiteAudio);
