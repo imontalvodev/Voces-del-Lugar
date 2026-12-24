@@ -94,7 +94,7 @@ class StoryIn(BaseModel):
     category: str = "anecdota"
     # Sin ella, la que toca por tipo: hay versiones de la app que no la mandan.
     symbol: Literal[SYMBOLS] | None = None
-    decade_approx: int | None = Field(default=None, ge=1800, le=2100)
+    decade_approx: int | None = Field(default=None, ge=1000, le=2100)
     original_language: str = Field(default="es", max_length=35)
     license: str = "CC-BY-SA-4.0"
     place: PlaceIn

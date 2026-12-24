@@ -468,14 +468,22 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin, Widgets
     });
     // Al arrastrar se pasa por varias: el mapa se mueve al parar.
     _porEncuadrar?.cancel();
-    _porEncuadrar = Timer(const Duration(milliseconds: 350), _encuadrar);
+    final moves = _moves;
+    _porEncuadrar = Timer(const Duration(milliseconds: 350), () => _encuadrar(moves));
   }
 
   /// Si alguna de la época elegida queda tapada, aleja el mapa hasta verlas
   /// todas. Nunca lo acerca: dejaría fuera las de otras épocas.
-  void _encuadrar() {
+  void _encuadrar(int moves) {
+    // Quien mira ha movido el mapa mientras tanto: manda su dedo.
+    if (!mounted || moves != _moves) return;
+    // A mitad de vuelo la cámara no dice dónde va a quedar.
+    if (_flight.isAnimating) {
+      _porEncuadrar = Timer(const Duration(milliseconds: 100), () => _encuadrar(moves));
+      return;
+    }
     final puntos = [for (final l in _lugares) l.punto];
-    if (!mounted || !_ready || _epoca == null || _lugarId != null || puntos.isEmpty) return;
+    if (!_ready || _epoca == null || _lugarId != null || puntos.isEmpty) return;
     final ventana = MediaQuery.sizeOf(context);
     final hoja = _hojaKey.currentContext?.size?.height ?? 0;
     final margen = tamano(context) == Vdl.amplio

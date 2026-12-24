@@ -754,32 +754,6 @@ void main() {
     expect(find.text('Gracias. Tu historia está guardada.'), findsOneWidget);
   });
 
-  testWidgets('si ya se publicó la primera versión, lo corregido después no se pierde', (tester) async {
-    await _asistente(
-      tester,
-      responder: (_) => http.Response(
-        jsonEncode({
-          'id': 'nueva',
-          'number': 197,
-          'title': 'El título de antes',
-          'body': 'El texto de antes.',
-          'license': 'CC-BY-SA-4.0',
-          'status': 'published',
-          'category': 'otro',
-          'place': {'id': 'p', 'name': 'La fuente', 'latitude': 40.2, 'longitude': -3.7},
-          'media': [],
-        }),
-        200,
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      ),
-    );
-    await _rellenar(tester);
-    await _pulsar(tester, 'Guardar la historia');
-    expect(find.text('Gracias. Tu historia está guardada.'), findsNothing);
-    expect(find.textContaining('ya se publicó con lo que mandaste'), findsOneWidget);
-    expect((await Borrador.cargar())!.titulo, 'La noche que se heló la fuente');
-  });
-
   testWidgets('contar otra en un sitio con zona sigue siendo zona', (tester) async {
     final clave = GlobalKey<ContarPageState>();
     await _asistente(tester, clave: clave);

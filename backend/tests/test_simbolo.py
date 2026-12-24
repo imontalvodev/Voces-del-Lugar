@@ -44,3 +44,10 @@ def test_una_desconocida_se_rechaza(client: TestClient):
 def test_un_tipo_desconocido_se_sigue_rechazando(client: TestClient):
     token = register(client, "ana@example.com")
     assert _create(client, token, category="nada").status_code == 422
+
+
+def test_reemplazarla_sin_cosa_conserva_la_elegida(client: TestClient):
+    token = register(client, "ana@example.com")
+    story_id = _create(client, token, symbol="tren").json()["id"]
+    response = client.put(f"/api/v1/stories/{story_id}", json=story(title="Otro título"), headers=auth(token))
+    assert (response.json()["title"], response.json()["symbol"]) == ("Otro título", "tren")

@@ -70,7 +70,8 @@ class _BarraAnosState extends State<BarraAnos> {
   Widget build(BuildContext context) {
     final c = VdlColors.of(context);
     final indice = _indice;
-    final mayor = widget.cuantas.values.fold(1, math.max);
+    // Las que no tienen fecha no tienen barra: no cuentan para la escala.
+    final mayor = epocas.map((e) => widget.cuantas[e] ?? 0).fold(1, math.max);
     return Semantics(
       container: true,
       slider: true,
@@ -117,7 +118,7 @@ class _BarraAnosState extends State<BarraAnos> {
                                   final n => 5 + (_alto - 5) * n / mayor,
                                 },
                                 decoration: BoxDecoration(
-                                  color: widget.elegida == null || i == indice ? c.acento : c.filete,
+                                  color: widget.elegida == null || i == indice ? c.acento : c.borde,
                                   borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
                                 ),
                               ),

@@ -86,7 +86,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   final _grabador = GlobalKey<GrabadorState>();
   PlatformFile? _archivo;
   List<FotoElegida> _fotos = const [];
-  final _fotosSubidas = <String>{};
+  int _fotosPerdidas = 0;
   List<PersonaConocida> _conocidas = const [];
   String? _conocidasDe;
   bool _intentoSitio = false;
@@ -103,12 +103,6 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   /// Lo que dijo la API al pedir que se espere.
   String? _avisoServidor;
   StoryPin? _creada;
-
-  /// La grabación o el archivo que ya se ha subido.
-  Object? _subido;
-
-  /// La que se intentó subir la última vez, llegara o no la respuesta.
-  Object? _intentado;
   bool _audioPerdido = false;
   bool _publicada = false;
   Timer? _guardado;
@@ -163,6 +157,26 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     _b.fotos = [for (final f in fotos) (id: f.id, ruta: f.ruta)];
   });
 
+  /// Las que se quitan a mano; perder una copia no es querer borrarla.
+  void _cambiarFotos(List<FotoElegida> fotos) {
+    final quedan = {for (final f in fotos) f.id};
+    _fotosPerdidas = 0;
+    _b.fotosQuitadas = [
+      ..._b.fotosQuitadas,
+      if (_b.enviada)
+        for (final f in _fotos)
+          if (!quedan.contains(f.id)) f.id,
+    ];
+    _ponerFotos(fotos);
+  }
+
+  /// Distingue un audio de otro, también después de cerrar la app.
+  String? get _claveAudio => switch (_b.modo) {
+    'grabar' when _grabacion != null => '${_grabacion!.ruta ?? _grabacion!.duracion}-${_grabacion!.bytes.length}',
+    'adjuntar' when _archivo != null => '${_archivo!.name}-${identityHashCode(_archivo)}',
+    _ => null,
+  };
+
   void _pedirConocidas() {
     final cuenta = widget.api.account?.id;
     if (cuenta == null || cuenta == _conocidasDe) return;
@@ -187,6 +201,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
   void _elegirPersona(PersonaConocida persona) {
     _narrador.text = persona.nombre;
     _parentesco.text = persona.parentesco ?? '';
+    // El permiso lo dio otra persona, aunque se llame igual.
+    _b.permiso = false;
     _marcarFallecido(persona.fallecido);
   }
 
@@ -227,6 +243,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       if (b.modo == 'grabar' && b.paso > _pasoDeHistoria) b.paso = _pasoDeHistoria;
     }
     final fotos = await _presentes([for (final f in b.fotos) FotoElegida(id: f.id, ruta: f.ruta)]);
+    final perdidas = b.fotos.length - fotos.length;
+    if (perdidas > 0 && b.paso > _pasoDeHistoria) b.paso = _pasoDeHistoria;
     b.fotos = [for (final f in fotos) (id: f.id, ruta: f.ruta)];
     if (!mounted) return;
     if (b.permisoDe == null) {
@@ -247,6 +265,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       _grabacion = grabacion;
       _audioPerdido = perdido;
       _fotos = fotos;
+      _fotosPerdidas = perdidas;
     });
     if (_paso == _pasoDeQuien) _pedirConocidas();
     final punto = _punto;
@@ -264,12 +283,14 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       final nueva = await confirmar(
         context,
         titulo: 'Tienes una historia a medias',
-        mensaje: 'Puedes seguirla donde estaba o empezar otra en este sitio. Si empiezas otra, la anterior se borra.',
+        mensaje:
+            'Puedes seguirla donde estaba o empezar otra en este sitio. Si empiezas otra, la anterior se borra.'
+            '${_b.enviada ? _avisoEnviada : ''}',
         si: 'Empezar una nueva',
         no: 'Seguir con la que tenía',
         peligro: true,
       );
-      if (!nueva) return;
+      if (!nueva || !await _borrarEnviada()) return;
       await _otra();
     } else {
       // El nombre era del sitio de antes.
@@ -290,6 +311,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
 
   /// Cada cambio se apunta en el borrador; se guarda en el dispositivo enseguida.
   void _anotar() {
+    // Si ahora la cuenta otra persona, el permiso que había no era el suyo.
+    if (_b.permisoDe != 'self' && _b.narrador.trim() != _narrador.text.trim()) _b.permiso = false;
     _b
       ..sitio = _sitio.text
       ..titulo = _titulo.text
@@ -390,10 +413,9 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           ),
         ],
         child: Text(
-          kIsWeb && _grabacion != null
-              ? 'Puedes dejarlo para luego, pero la grabación se pierde si cierras la página. '
-                    'Si lo borras, se perderá lo que has grabado o escrito.'
-              : 'Puedes dejarlo para luego. Si lo borras, se perderá lo que has grabado o escrito.',
+          '${kIsWeb && (_grabacion != null || _fotos.isNotEmpty) ? 'Puedes dejarlo para luego, pero la grabación y las fotos se pierden si cierras la página.' : 'Puedes dejarlo para luego.'}'
+          ' Si lo borras, se perderá lo que has grabado o escrito.'
+          '${_b.enviada ? _avisoEnviada : ''}',
           style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontSize: 17),
         ),
       ),
@@ -401,11 +423,37 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     if (guardar == null || !mounted) return;
     await _grabador.currentState?.terminarSiGraba();
     if (!mounted) return;
-    if (!guardar) return _otra(salir: true);
+    if (!guardar) {
+      if (await _borrarEnviada()) await _otra(salir: true);
+      return;
+    }
     _anotar();
     _guardado?.cancel();
     await _b.guardar();
     widget.onSalir();
+  }
+
+  static const _avisoEnviada = ' Lo que ya se hubiera publicado también se quita del mapa.';
+
+  /// Borra del servidor lo que llegara de un intento a medias.
+  Future<bool> _borrarEnviada() async {
+    if (!_b.enviada) return true;
+    if (widget.api.account == null && !await _entrar()) return false;
+    try {
+      await widget.api.deleteStory(_b.id);
+    } on ApiException catch (e) {
+      if (e.status != 404 && e.status != 410) return _noBorrada();
+    } catch (_) {
+      return _noBorrada();
+    }
+    return mounted;
+  }
+
+  bool _noBorrada() {
+    if (mounted) {
+      mostrarNotificacion(context, 'No se ha podido borrar. Prueba otra vez cuando tengas conexión.');
+    }
+    return false;
   }
 
   Future<void> _otra({bool salir = false}) async {
@@ -418,7 +466,7 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     setState(() {
       _b = Borrador();
       _fotos = const [];
-      _fotosSubidas.clear();
+      _fotosPerdidas = 0;
       _conocidas = const [];
       _conocidasDe = null;
       _paso = _pasoDeSitio;
@@ -426,7 +474,6 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
       _archivo = null;
       _intentoSitio = _intentoCosa = _intentoHistoria = _intentoGuardar = _errorGuardar = false;
       _creada = null;
-      _subido = _intentado = null;
       _audioPerdido = false;
       _motivoError = _avisoServidor = null;
       _publicada = false;
@@ -472,7 +519,13 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     }
     final fotos = await _presentes(_fotos);
     if (!mounted) return false;
-    if (fotos.length != _fotos.length) _ponerFotos(fotos);
+    final perdidas = _fotos.length - fotos.length;
+    if (perdidas > 0) {
+      _fotosPerdidas += perdidas;
+      _ponerFotos(fotos);
+      await _irA(_pasoDeHistoria);
+      return false;
+    }
     if (!_sitioListo) {
       setState(() => _intentoSitio = true);
       await _irA(_pasoDeSitio);
@@ -510,15 +563,19 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     final grabacion = _grabacion;
     final archivo = _archivo;
     final fotos = _fotos;
-    bool otroBorrador() => !mounted || _b.id != b.id;
+    final clave = _claveAudio;
+    bool otroBorrador() => !mounted || !identical(_b, b);
     try {
       final titulo = _titulo.text.trim();
       final texto = b.modo == 'escribir' ? _texto.text.trim() : '';
       // El identificador queda en disco antes de enviar: repetir el envío no
       // crea otra historia.
+      final repetida = b.enviada;
+      b.enviada = true;
       await b.guardar();
       if (otroBorrador()) return;
-      var creada = await widget.api.putStory(
+      final punto = b.aproximado ? puntoDeZona(LatLng(b.lat!, b.lng!)) : LatLng(b.lat!, b.lng!);
+      Future<StoryPin> enviar() => widget.api.putStory(
         b.id,
         title: titulo,
         body: texto,
@@ -527,50 +584,80 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         deceased: b.fallecido,
         license: b.licencia,
         placeName: _sitio.text.trim(),
-        point: b.aproximado ? puntoDeZona(LatLng(b.lat!, b.lng!)) : LatLng(b.lat!, b.lng!),
+        point: punto,
         approximate: b.aproximado,
         consentBy: b.permisoDe,
         symbol: b.cosa!,
         decade: decadaDeEpoca(_epoca.text),
       );
+      bool cambiada(StoryPin s) =>
+          s.title.trim() != titulo ||
+          (s.body ?? '').trim() != texto ||
+          (s.narratorName ?? '').trim() != _narrador.text.trim() ||
+          (s.narratorRelation ?? '').trim() != _parentesco.text.trim() ||
+          s.narratorDeceased != b.fallecido ||
+          s.license != b.licencia ||
+          s.consentBy != b.permisoDe ||
+          s.symbol != b.cosa ||
+          s.decade != decadaDeEpoca(_epoca.text) ||
+          s.placeName.trim() != _sitio.text.trim() ||
+          s.approximate != b.aproximado ||
+          (s.point.latitude - punto.latitude).abs() > 1e-6 ||
+          (s.point.longitude - punto.longitude).abs() > 1e-6 ||
+          (clave != null && s.hasAudio && b.audioIntentado != null && clave != b.audioIntentado);
+      var creada = await enviar();
       if (otroBorrador()) return;
+      if (repetida && clave == null && creada.hasAudio) {
+        // Ahora va escrita y la voz ya se había subido: no puede quedarse.
+        await widget.api.deleteStory(creada.id);
+        if (otroBorrador()) return;
+        _separar(b);
+        return await _guardar(publicar: publicar);
+      }
+      // Una publicada no admite cambios: se retira, se corrige y se vuelve a publicar.
+      if (repetida && creada.published && cambiada(creada)) {
+        await widget.api.withdraw(creada.id);
+        if (otroBorrador()) return;
+        creada = await enviar();
+        if (otroBorrador()) return;
+      }
       final Object? audio = switch (b.modo) {
         'grabar' => grabacion,
         'adjuntar' => archivo,
         _ => null,
       };
       // Publicada y con audio es que un intento anterior ya terminó.
-      if (audio != null && audio != _subido && !(creada.published && creada.hasAudio)) {
+      if (audio != null && clave != b.audioSubido && !(creada.published && creada.hasAudio)) {
         if (b.modo == 'grabar') {
-          _intentado = audio;
+          b.audioIntentado = clave;
+          await b.guardar();
+          if (otroBorrador()) return;
           creada = await widget.api.uploadAudio(creada.id, grabacion!.nombre, grabacion.bytes);
           if (otroBorrador()) return;
           if (creada.hasAudio) await Duraciones.guardar(creada.mediaUrls.first, grabacion.duracion);
         } else {
           final bytes = await archivo!.readAsBytes();
           if (otroBorrador()) return;
-          _intentado = audio;
+          b.audioIntentado = clave;
+          await b.guardar();
+          if (otroBorrador()) return;
           creada = await widget.api.uploadAudio(creada.id, archivo.name, bytes);
         }
         if (otroBorrador()) return;
-        _subido = audio;
+        b.audioSubido = clave;
       }
       // Una foto de un intento anterior que se ha quitado no puede quedarse arriba.
-      final sobran = creada.fotos.map((f) => f.id).toSet().difference({for (final f in fotos) f.id});
-      for (final id in {
-        ...sobran,
-        ..._fotosSubidas.difference({for (final f in fotos) f.id}),
-      }) {
+      for (final id in b.fotosQuitadas) {
         try {
           await widget.api.deletePhoto(id);
         } on ApiException catch (e) {
           if (e.status != 404) rethrow;
         }
         if (otroBorrador()) return;
-        _fotosSubidas.remove(id);
       }
+      b.fotosQuitadas = const [];
       for (final (i, foto) in fotos.indexed) {
-        if (_fotosSubidas.contains(foto.id) || creada.fotos.any((f) => f.id == foto.id)) continue;
+        if (creada.fotos.any((f) => f.id == foto.id)) continue;
         final bytes = await foto.leer();
         if (otroBorrador()) return;
         try {
@@ -580,21 +667,10 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           throw ApiException('Foto ${i + 1}: ${e.message}', status: e.status);
         }
         if (otroBorrador()) return;
-        _fotosSubidas.add(foto.id);
       }
-      // Publicada con lo de un intento anterior: lo cambiado después no ha llegado.
-      final cambiada =
-          creada.title.trim() != titulo ||
-          (b.modo == 'escribir' && creada.body != null && creada.body!.trim() != texto) ||
-          (audio != null && _intentado != null && audio != _intentado);
-      if (creada.published && cambiada) {
-        setState(() {
-          _errorGuardar = true;
-          _motivoError =
-              'Esta historia ya se publicó con lo que mandaste la primera vez. '
-              'Lo que has cambiado después sigue aquí, sin enviar.';
-        });
-        return;
+      if (creada.withdrawn) {
+        creada = await widget.api.restoreStory(creada.id);
+        if (otroBorrador()) return;
       }
       // Si pasó el filtro ya está publicada; si no, quien modera puede publicarla.
       if (publicar && !creada.published && (widget.api.account?.canModerate ?? false)) {
@@ -629,6 +705,17 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
         );
         // Con `await`, el `finally` no da por terminado el envío que se repite.
         if (otraVez && await _entrar(caducada: true)) await _guardar(publicar: publicar);
+      } else if (estado == 404 || estado == 410) {
+        final nueva = await confirmar(
+          context,
+          titulo: 'Esta historia ya no está',
+          mensaje: 'Se borró o se empezó con otra cuenta. Aquí sigue todo lo que llevas: puedes guardarla como nueva.',
+          si: 'Guardarla como nueva',
+        );
+        if (otroBorrador()) return;
+        if (!nueva) return setState(() => _errorGuardar = true);
+        _separar(b);
+        await _guardar(publicar: publicar);
       } else {
         setState(() {
           _errorGuardar = true;
@@ -641,6 +728,12 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  /// Sigue como otra historia: ni ella ni sus fotos repiten identificador.
+  void _separar(Borrador b) {
+    b.comoNueva();
+    _ponerFotos([for (final f in _fotos) FotoElegida(id: Borrador.nuevoId(), ruta: f.ruta, bytes: f.bytes)]);
   }
 
   /// Antes de que el móvil pregunte por el micrófono, una pantalla propia lo
@@ -1205,7 +1298,8 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
     final c = VdlColors.of(context);
     final letra = Theme.of(context).textTheme;
     final escrito = _epoca.text.trim();
-    final elegida = escrito.isEmpty ? sinFecha : epocaDe(decadaDeEpoca(escrito));
+    final ano = decadaDeEpoca(escrito);
+    final elegida = ano == null ? null : ano - ano % 10;
     Widget boton(String etiqueta, bool marcada, String valor) => PlacaPulsable(
       onPressed: () => _cambiar(() => _epoca.text = valor),
       seleccionado: marcada,
@@ -1232,8 +1326,11 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final e in epocas.skip(1))
-                SizedBox(width: (medidas.maxWidth - 8) / 2, child: boton(nombreEpoca(e), elegida == e, nombreEpoca(e))),
+              for (final e in epocas)
+                SizedBox(
+                  width: (medidas.maxWidth - 8) / 2,
+                  child: boton(decadeLabel(e)!, elegida == e, decadeLabel(e)!),
+                ),
               SizedBox(width: (medidas.maxWidth - 8) / 2, child: boton('No me acuerdo', escrito.isEmpty, '')),
             ],
           ),
@@ -1312,7 +1409,14 @@ class ContarPageState extends State<ContarPage> with SingleTickerProviderStateMi
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 18),
-        SelectorFotos(fotos: _fotos, onCambio: _ponerFotos),
+        SelectorFotos(fotos: _fotos, onCambio: _cambiarFotos),
+        if (_fotosPerdidas > 0) ...[
+          const SizedBox(height: 8),
+          MensajeError(
+            '${_fotosPerdidas == 1 ? 'Una foto que habías elegido ya no está' : '$_fotosPerdidas fotos que habías elegido ya no están'} aquí. '
+            'Elígelas otra vez si quieres que salgan.${_b.enviada ? ' Las que ya se hubieran subido siguen en la historia.' : ''}',
+          ),
+        ],
       ],
     );
   }

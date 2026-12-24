@@ -300,13 +300,15 @@ def _replace_story(session: Session, story_id: UUID, author_id: UUID, payload: S
                 narrator_relation = :narrator_relation, title = :title, body = :body,
                 transcript = :transcript, narrator_consent = true,
                 narrator_deceased = :narrator_deceased, consent_recorded_at = now(),
-                category = :category, symbol = :symbol, decade_approx = :decade_approx,
+                category = :category, symbol = COALESCE(:symbol, symbol), decade_approx = :decade_approx,
                 original_language = :original_language, license = :license, consent_by = :consent_by
             WHERE id = :id
             """
         ),
         {
             **_story_values(payload),
+            # Una app antigua no la manda: se queda la que tenía.
+            "symbol": payload.symbol,
             "id": story_id,
             "place_id": place_id,
         },

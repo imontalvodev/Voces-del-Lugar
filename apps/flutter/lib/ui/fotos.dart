@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:voces/borrador.dart';
 import 'package:voces/theme/vdl_colors.dart';
 import 'package:voces/ui/campos.dart';
 import 'package:voces/ui/placa.dart';
@@ -34,18 +34,9 @@ class FotoElegida {
 @visibleForTesting
 Future<Directory> Function() carpetaDeFotos = getApplicationDocumentsDirectory;
 
-String _nuevoId() {
-  final azar = Random.secure();
-  final b = List<int>.generate(16, (_) => azar.nextInt(256));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  final h = [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
-  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
-}
-
 /// La caché la borra el sistema cuando quiere: en el móvil se copia a documentos.
 Future<FotoElegida> _guardar(XFile origen) async {
-  final id = _nuevoId();
+  final id = Borrador.nuevoId();
   if (kIsWeb) return FotoElegida(id: id, bytes: await origen.readAsBytes());
   final carpeta = Directory('${(await carpetaDeFotos()).path}/fotos');
   await carpeta.create(recursive: true);

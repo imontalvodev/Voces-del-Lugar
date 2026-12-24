@@ -30,12 +30,34 @@ class Borrador {
     this.aproximado = false,
     this.permisoDe,
     this.fotos = const [],
-  }) : id = id ?? _nuevoId();
+    this.fotosQuitadas = const [],
+    this.enviada = false,
+    this.audioIntentado,
+    this.audioSubido,
+  }) : id = id ?? nuevoId();
 
   /// Identificador (uuid v4) con el que se guarda la historia, el mismo en cada reintento.
-  final String id;
+  String id;
 
-  static String _nuevoId() {
+  /// Ya se ha mandado alguna vez, llegara o no la respuesta: puede estar publicada.
+  bool enviada;
+
+  /// Las que se quitaron después de mandarla: puede que ya estén en el servidor.
+  List<String> fotosQuitadas;
+
+  /// Qué audio se intentó subir la última vez y cuál llegó seguro.
+  String? audioIntentado;
+  String? audioSubido;
+
+  /// Para guardarla como otra historia, sin nada de lo que ya se mandó.
+  void comoNueva() {
+    id = nuevoId();
+    enviada = false;
+    fotosQuitadas = const [];
+    audioIntentado = audioSubido = null;
+  }
+
+  static String nuevoId() {
     final azar = math.Random.secure();
     final b = List<int>.generate(16, (_) => azar.nextInt(256));
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -122,6 +144,10 @@ class Borrador {
     'fotos': [
       for (final f in fotos) {'id': f.id, 'ruta': f.ruta},
     ],
+    'fotosQuitadas': fotosQuitadas,
+    'enviada': enviada,
+    'audioIntentado': audioIntentado,
+    'audioSubido': audioSubido,
   };
 
   factory Borrador.fromJson(Map<String, dynamic> j) => Borrador(
@@ -149,6 +175,10 @@ class Borrador {
       for (final f in j['fotos'] as List<dynamic>? ?? [])
         (id: (f as Map<String, dynamic>)['id'] as String, ruta: f['ruta'] as String?),
     ],
+    fotosQuitadas: (j['fotosQuitadas'] as List<dynamic>? ?? []).cast<String>(),
+    enviada: j['enviada'] as bool? ?? false,
+    audioIntentado: j['audioIntentado'] as String?,
+    audioSubido: j['audioSubido'] as String?,
   );
 
   static Future<Borrador?> cargar() async {
@@ -185,9 +215,11 @@ class Borrador {
 /// API. Si no se entiende, no se manda.
 int? decadaDeEpoca(String texto) {
   final t = texto.toLowerCase();
-  final completo = RegExp(r'\b(1[6-9]\d\d|20\d\d)\b').firstMatch(t);
-  if (completo != null) return int.parse(completo.group(1)!);
+  // «Antes de 1940» no es 1940.
+  final antes = RegExp(r'\bantes de').hasMatch(t) ? 1 : 0;
+  final completo = RegExp(r'\b(1\d{3}|20\d\d)\b').firstMatch(t);
+  if (completo != null) return math.max(1000, int.parse(completo.group(1)!) - antes);
   final corto = RegExp(r"(?:años|anos|año|en el|del)\s*'?(\d0|\d\d)\b").firstMatch(t);
-  if (corto != null) return 1900 + int.parse(corto.group(1)!);
+  if (corto != null) return 1900 + int.parse(corto.group(1)!) - antes;
   return null;
 }

@@ -158,6 +158,23 @@ void main() {
     expect(zoom(), despues);
   });
 
+  testWidgets('si se arrastra el mapa justo después de elegir, no se recoloca', (tester) async {
+    await _mapa(tester, [
+      _historia(1, 1950),
+      _historia(2, 1970, sitio: 'oeste', lng: -7.9),
+      _historia(3, 1970, sitio: 'este', lng: 0.5),
+    ], ventana: const Size(412, 915));
+    LatLng centro() => tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera.center;
+    await tester.tap(find.text('70'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.dragFrom(const Offset(200, 200), const Offset(0, 60));
+    await tester.pump();
+    final alSoltar = centro();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(centro(), alSoltar);
+  });
+
   testWidgets('ir a un sitio concreto quita la época elegida', (tester) async {
     await _mapa(tester, [_historia(1, 1950), _historia(2, 1970)]);
     await _tocar(tester, find.text('90'));

@@ -68,6 +68,24 @@ void main() {
     expect(elegidas, [1960, 1970, 1980, 1990]);
   });
 
+  testWidgets('las que no tienen fecha no aplastan las barras', (tester) async {
+    Future<double> alto(Map<int, int> cuantas) async {
+      await montar(
+        tester,
+        SizedBox(
+          width: 300,
+          child: BarraAnos(cuantas: cuantas, elegida: null, onElegir: (_) {}),
+        ),
+      );
+      final barras = find.byWidgetPredicate(
+        (w) => w is Container && w.margin == const EdgeInsets.symmetric(horizontal: 3),
+      );
+      return [for (final e in barras.evaluate()) e.size!.height].reduce((a, b) => a > b ? a : b);
+    }
+
+    expect(await alto({1950: 3, 1960: 1, sinFecha: 200}), await alto({1950: 3, 1960: 1}));
+  });
+
   testWidgets('con el teclado y con el lector se pasa de una a otra', (tester) async {
     final semantica = tester.ensureSemantics();
     final elegidas = <int>[];

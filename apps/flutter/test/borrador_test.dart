@@ -16,6 +16,31 @@ void main() {
     expect(otra.lat, 41.8);
   });
 
+  test('lo enviado a medias se recuerda al volver', () {
+    final b = Borrador(enviada: true, fotosQuitadas: ['f1'], audioIntentado: 'a', audioSubido: 'b');
+    final otro = Borrador.fromJson(b.toJson());
+    expect(
+      [otro.enviada, otro.fotosQuitadas, otro.audioIntentado, otro.audioSubido],
+      [
+        true,
+        ['f1'],
+        'a',
+        'b',
+      ],
+    );
+    final id = otro.id;
+    otro.comoNueva();
+    expect(otro.id, isNot(id));
+    expect([otro.enviada, otro.fotosQuitadas, otro.audioIntentado, otro.audioSubido], [false, isEmpty, null, null]);
+  });
+
+  test('«antes de» no es ese año, y las leyendas pueden ser muy viejas', () {
+    expect(decadaDeEpoca('Antes de 1940'), 1939);
+    expect(decadaDeEpoca('antes de los años 40'), 1939);
+    expect(decadaDeEpoca('1750'), 1750);
+    expect(decadaDeEpoca('hacia 1492'), 1492);
+  });
+
   test('uno de antes de que hubiera cosas sigue por elegir la suya', () {
     Map<String, dynamic> viejo(int paso) => {'titulo': 'El hielo', 'tipo': 'oficio', 'paso': paso};
     expect(Borrador.fromJson(viejo(1)).paso, 1);

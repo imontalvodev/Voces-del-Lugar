@@ -204,6 +204,150 @@ void main() {
     expect(fotosEnviadas(), [_ids[0], _ids[1], _ids[1]]);
   });
 
+  Map<String, dynamic> publicada(Map<String, dynamic> enviado, {String estado = 'published', String? motivo}) => {
+    ...enviado,
+    'id': 'x',
+    'status': estado,
+    'review_reason': motivo,
+    'author_id': 'u1',
+    'place': {'id': 'p1', ...enviado['place'] as Map<String, dynamic>},
+    'media': [
+      for (final id in subidas) {'id': id, 'media_type': 'photo', 'url': '/api/v1/media/$id'},
+    ],
+  };
+
+  testWidgets('pasar a «solo la zona» tras un fallo corrige la que ya estaba publicada', (tester) async {
+    var fallar = true;
+    var estado = 'published';
+    late Map<String, dynamic> guardada;
+    await montar(
+      tester,
+      borrador(),
+      responder: (r) {
+        final camino = r.url.path;
+        if (fallar && camino.endsWith(_ids[1])) {
+          fallar = false;
+          return _json({'detail': 'No se admite.'}, 422);
+        }
+        if (camino.endsWith('/withdraw')) estado = 'pending_review';
+        if (camino.endsWith('/restore')) estado = 'published';
+        if (r.method == 'PUT' && !camino.contains('/photos/')) {
+          // Como la API: una publicada no admite cambios.
+          if (peticiones.length == 1 || estado != 'published') guardada = jsonDecode(r.body) as Map<String, dynamic>;
+        }
+        if (camino.contains('/photos/')) subidas.add(r.url.pathSegments.last);
+        if (camino.endsWith('/known')) return null;
+        return _json(publicada(guardada, estado: estado, motivo: estado == 'published' ? null : 'withdrawn'));
+      },
+    );
+    await pulsar(tester, find.text('Guardar la historia'));
+    await pulsar(tester, find.text('Corregir la historia'));
+    for (var i = 0; i < 3; i++) {
+      await pulsar(tester, find.text('Atrás'));
+    }
+    await pulsar(tester, find.text('Mostrar solo la zona'));
+    for (var i = 0; i < 5; i++) {
+      await pulsar(tester, find.text('Seguir'));
+    }
+    final antes = peticiones.length;
+    await pulsar(tester, find.text('Guardar la historia'));
+
+    final despues = [for (final p in peticiones.skip(antes)) '${p.method} ${p.url.pathSegments.last}'];
+    final id = peticiones.first.url.pathSegments.last;
+    expect(despues, ['PUT $id', 'POST withdraw', 'PUT $id', 'PUT ${_ids[1]}', 'POST restore']);
+    expect((guardada['place'] as Map)['approximate'], isTrue);
+    expect(estado, 'published');
+    expect(find.textContaining('Gracias'), findsOneWidget);
+  });
+
+  testWidgets('repetir sin cambiar nada no retira la publicada', (tester) async {
+    var fallar = true;
+    late Map<String, dynamic> guardada;
+    await montar(
+      tester,
+      borrador(),
+      responder: (r) {
+        if (fallar && r.url.path.endsWith(_ids[1])) {
+          fallar = false;
+          return _json({'detail': 'Ahora no'}, 500);
+        }
+        if (r.method == 'PUT' && !r.url.path.contains('/photos/'))
+          guardada = jsonDecode(r.body) as Map<String, dynamic>;
+        if (r.url.path.contains('/photos/')) subidas.add(r.url.pathSegments.last);
+        return _json(publicada(guardada));
+      },
+    );
+    await pulsar(tester, find.text('Guardar la historia'));
+    await pulsar(tester, find.text('Volver a intentarlo'));
+    expect(peticiones.where((p) => p.method == 'POST'), isEmpty);
+    expect(find.textContaining('Gracias'), findsOneWidget);
+  });
+
+  testWidgets('perder las copias del móvil no borra las fotos ya subidas, y se avisa', (tester) async {
+    subidas.addAll(_ids);
+    final b = borrador()..enviada = true;
+    for (final id in _ids) {
+      File(ruta(id)).deleteSync();
+    }
+    await montar(tester, b);
+    expect(find.text('Cuéntala'), findsOneWidget);
+    expect(find.textContaining('2 fotos que habías elegido ya no están aquí'), findsOneWidget);
+    await pulsar(tester, find.text('Seguir'));
+    await pulsar(tester, find.text('Seguir'));
+    await pulsar(tester, find.text('Guardar la historia'));
+    expect(peticiones.where((p) => p.method == 'DELETE'), isEmpty);
+    expect(find.textContaining('Gracias'), findsOneWidget);
+  });
+
+  testWidgets('si la historia ya no está, se puede guardar como nueva', (tester) async {
+    final b = borrador()..enviada = true;
+    await montar(
+      tester,
+      b,
+      responder: (r) => r.url.path.endsWith(b.id) ? _json({'detail': 'Esta historia se borró'}, 410) : null,
+    );
+    await pulsar(tester, find.text('Guardar la historia'));
+    await pulsar(tester, find.text('Guardarla como nueva'));
+    final ids = [
+      for (final p in peticiones)
+        if (p.method == 'PUT' && !p.url.path.contains('/photos/')) p.url.pathSegments.last,
+    ];
+    expect(ids, hasLength(2));
+    expect(ids.last, isNot(b.id));
+    expect(fotosEnviadas(), hasLength(2));
+    expect(fotosEnviadas().toSet().intersection(_ids.toSet()), isEmpty);
+    expect(find.textContaining('Gracias'), findsOneWidget);
+  });
+
+  testWidgets('salir y borrar quita también lo que ya se había publicado', (tester) async {
+    final b = borrador(paso: 1)..enviada = true;
+    await montar(tester, b);
+    await pulsar(tester, find.text('Salir'));
+    expect(find.textContaining('también se quita del mapa'), findsOneWidget);
+    await pulsar(tester, find.text('Salir y borrar lo que llevo'));
+    expect(peticiones.where((p) => p.method == 'DELETE').single.url.path, '/api/v1/stories/${b.id}');
+    expect(await Borrador.cargar(), isNull);
+  });
+
+  testWidgets('sin conexión no se borra a medias', (tester) async {
+    final b = borrador(paso: 1)..enviada = true;
+    await montar(tester, b, responder: (r) => r.method == 'DELETE' ? _json({'detail': 'roto'}, 500) : null);
+    await pulsar(tester, find.text('Salir'));
+    await pulsar(tester, find.text('Salir y borrar lo que llevo'));
+    expect(find.textContaining('No se ha podido borrar'), findsOneWidget);
+    expect((await Borrador.cargar())!.id, b.id);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('el permiso de una persona no vale para otra', (tester) async {
+    await montar(tester, borrador(paso: 5, conFotos: false));
+    await tester.enterText(find.byType(TextField).first, 'María');
+    await asentar(tester);
+    final guardado = await Borrador.cargar();
+    expect(guardado!.permiso, isFalse);
+    expect(guardado.permisoDe, 'narrator');
+  });
+
   testWidgets('un 422 dice qué foto es', (tester) async {
     await montar(
       tester,

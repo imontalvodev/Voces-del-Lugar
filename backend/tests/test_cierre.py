@@ -335,3 +335,27 @@ def test_un_tipo_de_lugar_raro_no_rompe_el_servidor(client: TestClient):
     payload = story()
     payload["place"] = {**payload["place"], "place_type": "castillo"}
     assert client.post("/api/v1/stories", json=payload, headers=auth(token)).status_code == 422
+
+
+def test_una_publicada_se_retira_se_corrige_y_vuelve_al_mapa(auto_client: TestClient):
+    """Lo que hace la app si se cambia algo tras un envío a medias."""
+    token = register(auto_client, "ana@example.com")
+    story_id = uuid4()
+    first = _put(auto_client, token, story_id).json()
+    assert first["status"] == "published"
+    url = f"/api/v1/stories/{story_id}"
+    assert auto_client.post(f"{url}/withdraw", headers=auth(token)).status_code == 200
+    place = {**story()["place"], "latitude": 41.0, "longitude": -3.0, "approximate": True}
+    fixed = _put(auto_client, token, story_id, place=place)
+    assert fixed.status_code == 200, fixed.text
+    if fixed.json()["review_reason"] == "withdrawn":
+        auto_client.post(f"{url}/restore", headers=auth(token))
+    seen = auto_client.get(url).json()
+    assert seen["status"] == "published"
+    assert seen["place"]["approximate"] is True
+    assert seen["place"]["latitude"] != first["place"]["latitude"]
+
+
+def test_una_leyenda_puede_ser_de_hace_siglos(client: TestClient):
+    token = register(client, "ana@example.com")
+    assert _put(client, token, uuid4(), decade_approx=1492).json()["decade_approx"] == 1492
