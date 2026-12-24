@@ -405,4 +405,20 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('con el teclado abierto solo queda el buscador', (tester) async {
+    await _mapa(tester);
+    final campo = tester.state(find.byType(EditableText));
+    expect(find.text('Contar algo de aquí'), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    // El mismo campo: si se rehiciera, el teclado se cerraría solo.
+    expect(tester.state(find.byType(EditableText)), same(campo));
+    expect(find.text('Contar algo de aquí'), findsNothing);
+    expect(find.text('Leyenda'), findsNothing);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(find.text('Contar algo de aquí'), findsOneWidget);
+  });
 }

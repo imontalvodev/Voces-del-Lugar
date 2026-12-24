@@ -689,8 +689,8 @@ class _BotonGrabar extends StatelessWidget {
       onPressed: onPressed,
       etiqueta: 'Empezar a grabar',
       radio: 48,
-      color: c.peligro,
-      borde: c.peligro,
+      color: c.acento,
+      borde: c.acento,
       sombra: BoxShadow(color: c.sombraBoton, offset: const Offset(0, 2), blurRadius: 8),
       minimo: const Size(96, 96),
       child: Container(
@@ -700,7 +700,7 @@ class _BotonGrabar extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: c.superficie, width: 4),
         ),
-        child: Icon(LucideIcons.mic, size: 40, color: c.sobrePeligro),
+        child: Icon(LucideIcons.mic, size: 40, color: c.sobreAcento),
       ),
     );
   }

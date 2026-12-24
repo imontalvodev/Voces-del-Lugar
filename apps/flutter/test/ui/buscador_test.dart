@@ -34,5 +34,6 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Borrar la búsqueda'));
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(EditableText)), same(antes));
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
   });
 }

@@ -1366,7 +1366,7 @@ class _Modos extends StatelessWidget {
                       ),
                     ),
                 ].fold<List<Widget>>([], (lista, w) {
-                  if (lista.isNotEmpty) lista.add(Container(width: 2, color: c.tinta));
+                  if (lista.isNotEmpty) lista.add(Container(width: 2, color: c.borde));
                   return lista..add(w);
                 }),
           ),

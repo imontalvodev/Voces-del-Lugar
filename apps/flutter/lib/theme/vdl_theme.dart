@@ -1,5 +1,6 @@
 // lib/theme/vdl_theme.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:voces/theme/vdl_colors.dart';
 
 ThemeData vdlTheme(VdlColors c, Brightness b) {
@@ -105,3 +106,17 @@ const registro = TextStyle(
   height: 1.45,
   fontWeight: FontWeight.w700,
 );
+
+/// Las barras del móvil, sin franjas: el mapa llega hasta arriba y la de abajo
+/// sigue el color de las hojas.
+SystemUiOverlayStyle barrasDelSistema(BuildContext context) {
+  final oscuro = Theme.of(context).brightness == Brightness.dark;
+  final iconos = oscuro ? Brightness.light : Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: iconos,
+    statusBarBrightness: Theme.of(context).brightness,
+    systemNavigationBarColor: VdlColors.of(context).superficie,
+    systemNavigationBarIconBrightness: iconos,
+  );
+}

@@ -77,7 +77,14 @@ def _ask_nominatim(text: str, client: httpx.Client) -> list[PlaceHit]:
     _last_request = time.monotonic()
     response = client.get(
         _NOMINATIM,
-        params={"q": text, "format": "jsonv2", "limit": "5", "accept-language": "es"},
+        params={
+            "q": text,
+            "format": "jsonv2",
+            "limit": "5",
+            "accept-language": "es",
+            # Prefiere España sin descartar lo de fuera.
+            "viewbox": "-18.3,43.9,4.5,27.5",
+        },
         headers={"User-Agent": _USER_AGENT},
     )
     response.raise_for_status()

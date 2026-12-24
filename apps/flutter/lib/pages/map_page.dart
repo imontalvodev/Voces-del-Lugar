@@ -64,7 +64,9 @@ class MapPage extends StatefulWidget {
   State<MapPage> createState() => MapPageState();
 }
 
-class MapPageState extends State<MapPage> with TickerProviderStateMixin {
+class MapPageState extends State<MapPage> with TickerProviderStateMixin, WidgetsBindingObserver {
+  bool _teclado = false;
+
   final _map = MapController();
   final _hojaKey = GlobalKey();
   late final AnimationController _flight = AnimationController(
@@ -115,12 +117,21 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.api.changes.addListener(reload);
     _cargarInicio();
   }
 
+  /// Con el teclado abierto solo queda sitio para el buscador y lo que encuentra.
+  @override
+  void didChangeMetrics() {
+    final teclado = View.of(context).viewInsets.bottom > 0;
+    if (teclado != _teclado) setState(() => _teclado = teclado);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.api.changes.removeListener(reload);
     _debounce?.cancel();
     _flight.dispose();
@@ -516,42 +527,45 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
   List<Widget> _compacto(BuildContext context) {
     final botones = !_lista && _lugar == null && _pin == null;
     return [
-      Positioned(
-        left: 0,
-        right: 0,
-        bottom: 0,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!_lista && MediaQuery.accessibleNavigationOf(context))
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 14, bottom: 10),
-                  child: _Zoom(onZoom: _zoom),
+      if (!_teclado)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!_lista && MediaQuery.accessibleNavigationOf(context))
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 14, bottom: 10),
+                    child: _Zoom(onZoom: _zoom),
+                  ),
                 ),
-              ),
-            if (botones)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Align(alignment: Alignment.centerLeft, child: _contar()),
-                    ),
-                    const SizedBox(width: 12),
-                    _irADondeEstoy(),
-                  ],
+              if (botones)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Align(alignment: Alignment.centerLeft, child: _contar()),
+                      ),
+                      const SizedBox(width: 12),
+                      _irADondeEstoy(),
+                    ],
+                  ),
                 ),
-              ),
-            const Align(alignment: Alignment.centerRight, child: AtribucionMapa()),
-            _hoja(context),
-          ],
+              const Align(alignment: Alignment.centerRight, child: AtribucionMapa()),
+              _hoja(context),
+            ],
+          ),
         ),
-      ),
       // Encima de la hoja, para que los lugares encontrados no queden tapados.
+      // Con clave: al irse la hoja no puede rehacerse, o se cierra el teclado.
       Positioned(
+        key: const ValueKey('buscador'),
         left: 0,
         right: 0,
         top: 0,
@@ -561,7 +575,10 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [_buscador(), const SizedBox(height: 10), _filtros(context, enFila: true), ..._avisos(context)],
+              children: [
+                _buscador(),
+                if (!_teclado) ...[const SizedBox(height: 10), _filtros(context, enFila: true), ..._avisos(context)],
+              ],
             ),
           ),
         ),
@@ -764,7 +781,9 @@ class MapPageState extends State<MapPage> with TickerProviderStateMixin {
     if (n > 0 && _stories.length >= _limite) {
       return 'Más de ${_categoria == null ? '$_limite historias' : recuentoHistorias(n)} en esta zona';
     }
-    return n == 0 ? 'Aquí todavía no hay historias' : '${recuentoHistorias(n)} en esta zona';
+    return n == 0
+        ? (_categoria == null ? 'Aquí todavía no hay historias' : 'Aquí no hay ninguna de ese tipo')
+        : '${recuentoHistorias(n)} en esta zona';
   }
 
   Widget _fila(StoryPin h, {bool conSitio = false}) => Padding(

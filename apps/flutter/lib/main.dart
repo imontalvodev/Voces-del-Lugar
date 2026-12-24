@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:voces/api.dart';
 import 'package:voces/avisos_push.dart';
@@ -99,7 +100,10 @@ class _VocesAppState extends State<VocesApp> {
         theme: vdlTheme(VdlColors.claro, Brightness.light),
         darkTheme: vdlTheme(VdlColors.oscuro, Brightness.dark),
         themeMode: ThemeMode.system,
-        builder: (context, child) => EscalaLetra(preferencia: widget.letra, child: child!),
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: barrasDelSistema(context),
+          child: EscalaLetra(preferencia: widget.letra, child: child!),
+        ),
         onGenerateRoute: vocesRoute,
         home: !_ready
             ? const Scaffold(body: Center(child: Marca()))

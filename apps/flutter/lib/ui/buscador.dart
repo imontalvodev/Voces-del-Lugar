@@ -85,6 +85,7 @@ class _BuscadorLugaresState extends State<BuscadorLugares> {
   void _borrar() {
     _texto.clear();
     _cambio('');
+    _foco.requestFocus();
   }
 
   void _elegir(PlaceHit lugar) {
