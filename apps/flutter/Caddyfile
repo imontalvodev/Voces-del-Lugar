@@ -1,0 +1,46 @@
+# SITE_ADDRESS=:80 sirve HTTP plano, para ir detrás de otro proxy que ya pone
+# el HTTPS. Con un dominio (voces.example) Caddy pide su propio certificado.
+# SITE_ADDRESS=https:// con TLS_MODE=internal sirve HTTPS en cualquier nombre o
+# IP con un certificado propio de Caddy, sin dominio (el navegador avisa una vez).
+{
+	servers {
+		# Detrás de otro proxy de casa, la IP de quien entra viene en su cabecera.
+		# TRUSTED_PROXIES puede limitarlo a la IP de ese proxy.
+		trusted_proxies static {$TRUSTED_PROXIES:private_ranges}
+		trusted_proxies_strict
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	import /etc/caddy/tls-{$TLS_MODE:none}.conf
+	encode zstd gzip
+	@ficheros path_regexp ^/api/v1/stories/[^/]+/(audio|photos/[^/]+)$
+	handle @ficheros {
+		request_body {
+			max_size 27MiB
+		}
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle /api/* {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle {
+		root * /srv
+		# Lo que cambia en cada despliegue se revalida (ETag, barato si no cambió);
+		# el resto se guarda una hora, así el wasm de 3 MB no se pide en cada visita.
+		# (incluidas las direcciones como /historia/<id>, que sirven el index).
+		@estatico path /canvaskit/* /maplibre/* /assets/* /icons/* /favicon.png
+		header @estatico Cache-Control "public, max-age=3600"
+		@revalidar not path /canvaskit/* /maplibre/* /assets/* /icons/* /favicon.png
+		header @revalidar Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

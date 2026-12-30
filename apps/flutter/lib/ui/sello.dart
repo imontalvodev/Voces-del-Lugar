@@ -1,0 +1,122 @@
+import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
+
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:voces/theme/vdl_colors.dart';
+
+enum EstadoSello {
+  enRevision('En revisión', LucideIcons.hourglass, discontinuo: true),
+  publicada('Publicada', LucideIcons.circleCheck),
+  rechazada('Rechazada', LucideIcons.x),
+  retirada('Retirada', LucideIcons.eyeOff, discontinuo: true),
+  permisoFamilia('Permiso de la familia', LucideIcons.check),
+  pendienteSubir('Pendiente de subir', LucideIcons.cloudUpload, discontinuo: true);
+
+  const EstadoSello(this.nombre, this.icono, {this.discontinuo = false});
+
+  final String nombre;
+  final IconData icono;
+  final bool discontinuo;
+
+  Color color(VdlColors c) {
+    return switch (this) {
+      enRevision => c.ocreTinta,
+      publicada => c.verde,
+      rechazada => c.peligro,
+      permisoFamilia => c.verde,
+      retirada => c.piedra,
+      pendienteSubir => c.acento,
+    };
+  }
+
+  static EstadoSello? deStatus(String status) {
+    return switch (status) {
+      'published' => publicada,
+      'pending_review' => enRevision,
+      'rejected' => rechazada,
+      _ => null,
+    };
+  }
+}
+
+/// Sello de estado: píldora de fondo suave con icono y palabra. En revisión,
+/// retirada y pendiente de subir llevan además borde discontinuo.
+class Sello extends StatelessWidget {
+  const Sello(this.estado, {super.key, this.grande = false});
+
+  final EstadoSello estado;
+  final bool grande;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VdlColors.of(context);
+    final color = estado.color(c);
+    return Semantics(
+      label: 'Estado: ${estado.nombre}',
+      excludeSemantics: true,
+      child: CustomPaint(
+        key: const Key('sello-borde'),
+        foregroundPainter: estado.discontinuo ? BordeSello(color: color, discontinuo: true) : null,
+        child: Container(
+          key: const Key('sello-fondo'),
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(color.withValues(alpha: 0.12), c.superficie),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: grande
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+              : const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(estado.icono, size: grande ? 18 : 16, color: color),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  estado.nombre,
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(fontSize: grande ? 16 : 15, height: 1.15, fontWeight: FontWeight.w700, color: color),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Borde liso o discontinuo: el de los sellos, los bloques de carga y el
+/// estado vacío.
+class BordeSello extends CustomPainter {
+  BordeSello({required this.color, required this.discontinuo, this.grosor = 2, this.radio = 14});
+
+  final Color color;
+  final bool discontinuo;
+  final double grosor;
+  final double radio;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pincel = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = grosor;
+    final caja = RRect.fromRectAndRadius((Offset.zero & size).deflate(grosor / 2), Radius.circular(radio));
+    if (!discontinuo) {
+      canvas.drawRRect(caja, pincel);
+      return;
+    }
+    final trazo = grosor * 2.5;
+    for (final PathMetric tramo in (Path()..addRRect(caja)).computeMetrics()) {
+      for (var d = 0.0; d < tramo.length; d += trazo * 1.8) {
+        canvas.drawPath(tramo.extractPath(d, math.min(d + trazo, tramo.length)), pincel);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(BordeSello old) =>
+      old.color != color || old.discontinuo != discontinuo || old.grosor != grosor || old.radio != radio;
+}

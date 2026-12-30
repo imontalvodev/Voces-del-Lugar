@@ -1,5 +1,7 @@
 # Rediseño «Placa y registro»: guía para el agente
 
+> Sustituido en diciembre de 2026 por el mapa a pantalla completa: ver [ADR-007](../ADR-007-el-mapa-es-la-app.md). Se guarda como historia del proyecto.
+
 Este documento es el punto de entrada para el agente de Claude Code que va a aplicar el nuevo diseño de la app. Léelo entero antes de tocar nada.
 
 Documentos de esta carpeta:

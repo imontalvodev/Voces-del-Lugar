@@ -6,7 +6,7 @@ Antes de nada, lee [`docs/VISION.md`](./docs/VISION.md) para entender qué es el
 
 ## Estado actual del proyecto
 
-El proyecto está en **Fase 1 — MVP**. Cómo levantarlo está en el [`README.md`](./README.md). Postgres y la API salen de `docker compose up`. La app está en `apps/flutter/`.
+El proyecto está en **Fase 1 — MVP**. Cómo levantarlo está en el [`README.md`](./README.md). Postgres y la API salen de `docker compose up`. La app está en `apps/flutter/`. Lo que ya hay y lo que falta, en el [`CHANGELOG.md`](./CHANGELOG.md): si tu cambio lo nota quien usa o despliega la app, apúntalo ahí.
 
 ## Stack técnico
 
@@ -28,7 +28,7 @@ Estructura de ramas: `main` (producción) ← `develop` (integración) ← `fron
 
 ## Integración continua (CI)
 
-Aún no está montada (Fase 0). El plan ya está decidido y documentado internamente: lint de Markdown ahora, y jobs de backend (`pytest` + PostGIS) y frontend (`flutter analyze`/`flutter test`) activados por `paths:` en cuanto exista código en `backend/` o `apps/flutter/` respectivamente. Se añadirá como status check obligatorio a la protección de `main` en cuanto exista.
+Cada pull request pasa por `.github/workflows/ci.yml`: los tests de la API contra PostGIS, y el análisis, los tests y la compilación web de la app.
 
 ## Licencias de tu contribución
 

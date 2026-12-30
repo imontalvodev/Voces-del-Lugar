@@ -1,0 +1,24 @@
+{
+  "name": "@maplibre/native-ffi-runtime-webgl",
+  "version": "0.202612.5",
+  "license": "BSD-2-Clause",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maplibre/maplibre-native-ffi.git",
+    "directory": "bindings/typescript"
+  },
+  "homepage": "https://maplibre.org/maplibre-native-ffi/",
+  "bugs": {
+    "url": "https://github.com/maplibre/maplibre-native-ffi/issues"
+  },
+  "description": "The WebGL browser module of @maplibre/native-ffi.",
+  "files": [
+    "maplibre_native_ffi.js",
+    "maplibre_native_ffi_bg.wasm",
+    "snippets",
+    "mln_web_shaper.js",
+    "mln_web_shaper_bg.wasm",
+    "sbom",
+    "licenses"
+  ]
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Colores de la app: fondo de arranque e icono. -->
+    <color name="cal">#F1F4FC</color>
+    <color name="icono_fondo">#2450D8</color>
+</resources>
